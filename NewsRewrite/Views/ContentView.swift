@@ -6,10 +6,13 @@ struct ContentView: View {
     @Environment(NewsStore.self) private var store
     @State private var selection: NewsSection? = .top
     @State private var preferredColumn = NavigationSplitViewColumn.detail
+    /// On iPad the section list starts closed, as on iPhone; the toolbar
+    /// button opens it.
+    @State private var columns = NavigationSplitViewVisibility.detailOnly
     @State private var showingFeedback = false
 
     var body: some View {
-        NavigationSplitView(preferredCompactColumn: $preferredColumn) {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $preferredColumn) {
             List(store.sections, selection: $selection) { section in
                 Label(section.name, systemImage: section.symbol)
                     .tag(section)
@@ -32,6 +35,8 @@ struct ContentView: View {
         } detail: {
             StoryListView(section: selection ?? .top)
         }
+        // Picking a section closes the list again, back to the stories.
+        .onChange(of: selection) { columns = .detailOnly }
         .sheet(isPresented: $showingFeedback) {
             if let address = FeedbackView.address {
                 FeedbackView(address: address)
