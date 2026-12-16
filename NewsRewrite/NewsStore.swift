@@ -15,6 +15,10 @@ final class NewsStore {
     private(set) var stories: [NewsSection.ID: [Story]] = [:]
     private(set) var loadingSections: Set<NewsSection.ID> = []
     private(set) var failedSections: Set<NewsSection.ID> = []
+    /// What the source said about a section, such as the server being out of reach.
+    private(set) var notices: [NewsSection.ID: String] = [:]
+    /// Sections whose source is fetching newer stories right now.
+    private(set) var refreshingSections: Set<NewsSection.ID> = []
     private(set) var unavailableReason: String?
 
     /// What was learned about each story, keyed by story ID.
@@ -30,6 +34,8 @@ final class NewsStore {
     @ObservationIgnored private var currentSection = NewsSection.top
     /// Stories tried this launch, so a failure isn't retried in a loop.
     @ObservationIgnored private var attempted: Set<Story.ID> = []
+    /// Sections the source said it could bring up to date.
+    @ObservationIgnored private var outOfDateSections: Set<NewsSection.ID> = []
     /// Each publisher's site, learned from the feeds, keyed by the publisher's name.
     @ObservationIgnored private var publisherHosts: [String: String] = [:]
     /// Web views not in use, kept so the next read starts at once.
@@ -96,6 +102,10 @@ final class NewsStore {
             await fetch(section)
         }
         schedule()
+        // Only sections the reader opens ask the source for newer stories.
+        if outOfDateSections.remove(section.id) != nil {
+            Task { await refresh(section) }
+        }
     }
 
     private func fetch(_ section: NewsSection) async {
@@ -103,26 +113,44 @@ final class NewsStore {
         loadingSections.insert(section.id)
         do {
             let listing = try await source.listing(for: section)
-            let fetched = listing.stories
-            // The server has read these already. Its answer replaces a local
-            // one unless the phone got a headline where the server did not.
-            for (id, result) in listing.results where result.headline != nil || results[id]?.headline == nil {
-                results[id] = result
-            }
-            for story in fetched where !story.publisherHost.isEmpty {
-                publisherHosts[story.publisher] = story.publisherHost
-            }
-            var seen = Set<Story.ID>()
-            stories[section.id] = fetched
-                .compactMap(representedByQualityPublisher)
-                .filter { seen.insert($0.id).inserted }
+            apply(listing, to: section)
+            if listing.isOutOfDate { outOfDateSections.insert(section.id) }
             failedSections.remove(section.id)
-            log.info("\(section.id, privacy: .public): kept \(self.stories[section.id]?.count ?? 0) of \(fetched.count) stories")
         } catch {
             failedSections.insert(section.id)
             log.error("\(section.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         loadingSections.remove(section.id)
+    }
+
+    /// Asks the source to bring the section up to date, which can take a
+    /// minute, and swaps the newer list in when it arrives.
+    private func refresh(_ section: NewsSection) async {
+        guard !refreshingSections.contains(section.id) else { return }
+        refreshingSections.insert(section.id)
+        if let listing = await source.refreshed(section) {
+            apply(listing, to: section)
+            schedule()
+        }
+        refreshingSections.remove(section.id)
+    }
+
+    private func apply(_ listing: Listing, to section: NewsSection) {
+        let fetched = listing.stories
+        notices[section.id] = listing.notice
+        // The server has read these already. Its answer replaces a local
+        // one unless the phone got a headline where the server did not.
+        for (id, result) in listing.results where result.headline != nil || results[id]?.headline == nil {
+            results[id] = result
+        }
+        for story in fetched where !story.publisherHost.isEmpty {
+            publisherHosts[story.publisher] = story.publisherHost
+        }
+        var seen = Set<Story.ID>()
+        stories[section.id] = fetched
+            .compactMap(representedByQualityPublisher)
+            .filter { seen.insert($0.id).inserted }
+        log.info("\(section.id, privacy: .public): kept \(self.stories[section.id]?.count ?? 0) of \(fetched.count) stories")
     }
 
     /// True when a publisher named in a story's other coverage is on the allowlist.

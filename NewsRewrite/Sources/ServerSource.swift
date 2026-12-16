@@ -31,16 +31,27 @@ struct ServerSource: NewsSource {
 
     func listing(for section: NewsSection) async throws -> Listing {
         do {
-            return try await fetch(section)
+            return try await fetch(section, refreshing: false)
         } catch {
             guard let fallback else { throw error }
-            return try await fallback.listing(for: section)
+            var listing = try await fallback.listing(for: section)
+            listing.notice = "The News Rewrite server isn't responding. Showing \(fallback.name) instead, with headlines worked out on this phone."
+            return listing
         }
     }
 
-    private func fetch(_ section: NewsSection) async throws -> Listing {
-        let url = baseURL.appending(path: "v1/sections/\(section.id)")
-        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10))
+    func refreshed(_ section: NewsSection) async -> Listing? {
+        try? await fetch(section, refreshing: true)
+    }
+
+    /// With `refreshing`, asks the server to read the section's feeds and
+    /// new articles now, which can take a minute, and returns the result.
+    private func fetch(_ section: NewsSection, refreshing: Bool) async throws -> Listing {
+        var url = baseURL.appending(path: "v1/sections/\(section.id)")
+        if refreshing { url.append(path: "refresh") }
+        var request = URLRequest(url: url, timeoutInterval: refreshing ? 120 : 10)
+        if refreshing { request.httpMethod = "POST" }
+        let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }
@@ -49,6 +60,12 @@ struct ServerSource: NewsSource {
         let page = try decoder.decode(Page.self, from: data)
 
         var listing = Listing(stories: [])
+        let age = page.checked?.distance(to: .now) ?? 0
+        listing.isOutOfDate = !refreshing && age > Self.refreshAfter
+        if let checked = page.checked, age > Self.staleAfter {
+            let age = checked.formatted(.relative(presentation: .named))
+            listing.notice = "The News Rewrite server last refreshed this section \(age). New stories may be missing."
+        }
         for item in page.stories {
             listing.stories.append(Story(
                 id: "server-\(item.id)",
@@ -71,7 +88,15 @@ struct ServerSource: NewsSource {
         return listing
     }
 
+    /// The server refreshes every two hours; past this it has missed two turns.
+    private static let staleAfter: TimeInterval = 5 * 3600
+    /// Older than this, the app asks the server to refresh the section.
+    /// The server applies the same limit.
+    private static let refreshAfter: TimeInterval = 30 * 60
+
     private struct Page: Decodable {
+        /// When the server last looked at this section's feeds.
+        let checked: Date?
         let stories: [Item]
     }
 

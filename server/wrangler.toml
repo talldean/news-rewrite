@@ -4,10 +4,11 @@ main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
 
-# Every 5 minutes. Each run refreshes Top stories and one other section in
-# turn, so every section is refreshed about every 40 minutes.
+# Every two hours (even hours, UTC), as ten runs two minutes apart: one run
+# per section, with Top stories first and last. One run cannot do them all,
+# because a run is limited to 50 outside requests.
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["0-18/2 */2 * * *"]
 
 # One value per section. Create with `npx wrangler kv namespace create NEWS`
 # and put the id it prints here.

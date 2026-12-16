@@ -1,7 +1,9 @@
 // News Rewrite server: reads publisher feeds and articles on a timer,
 // rewrites the headlines, and serves one small JSON file per section.
 //
-//   GET /v1/sections/<ID>   the section's stories, with results where ready
+//   GET  /v1/sections/<ID>           the section's stories, with results where ready
+//   POST /v1/sections/<ID>/refresh   the same, after refreshing the section
+//                                    now if it has not been checked lately
 //
 // A story's `result` is null when the publisher declined the server's
 // request or the story is still waiting; the app then reads it itself.
@@ -10,13 +12,22 @@ import { SECTIONS, loadSection } from './feeds.js';
 import { readArticle, canRewrite } from './article.js';
 import { makeRewriter } from './rewrite.js';
 
-/** Articles read per run. Keeps a run inside the Workers limit of 50 outside requests. */
-const ARTICLES_PER_RUN = 14;
+/**
+ * Articles read per run. A run handles one section: up to 11 feeds, then an
+ * article fetch and a Claude call for each of these, inside the Workers
+ * limit of 50 outside requests.
+ */
+const ARTICLES_PER_RUN = 18;
 /** Articles read at the same time. */
 const PARALLEL = 4;
 /** A story that keeps failing is left to the app after this many tries. */
 const MAX_TRIES = 3;
-const OTHER_SECTIONS = Object.keys(SECTIONS).filter((id) => id !== 'TOP');
+/** A section checked more recently than this is not refreshed on request. */
+const REFRESH_AFTER_MS = 30 * 60 * 1000;
+/** The order of a two-hourly burst of runs. Top stories gets two turns. */
+const RUN_ORDER = ['TOP', ...Object.keys(SECTIONS).filter((id) => id !== 'TOP'), 'TOP'];
+/** Minutes between the runs of a burst; matches the cron line in wrangler.toml. */
+const RUN_SPACING_MINUTES = 2;
 
 const key = (id) => `section:${id}`;
 
@@ -90,20 +101,35 @@ async function run(env, ids) {
     for (let i = 0; i < waiting.length; i += PARALLEL) {
       await Promise.all(waiting.slice(i, i + PARALLEL).map((story) => process(story, rewrite, stats)));
     }
-    // KV allows few writes a day, so only changed sections are written.
-    if (JSON.stringify(doc.stories) !== before) {
-      doc.updated = new Date().toISOString();
-      await env.NEWS.put(key(id), JSON.stringify(doc));
-    }
+    // `checked` is the server's heartbeat: the app warns when it is old.
+    const now = new Date().toISOString();
+    if (JSON.stringify(doc.stories) !== before) doc.updated = now;
+    doc.checked = now;
+    await env.NEWS.put(key(id), JSON.stringify(doc));
   }
   console.log(`${ids.join('+')}: ${JSON.stringify(stats)}`);
   return stats;
 }
 
-/** Top stories every run, plus one other section in turn. */
+/** The one section this run handles, from its place in the burst. */
 function sectionsFor(time) {
-  const slot = Math.floor(time / (5 * 60 * 1000));
-  return ['TOP', OTHER_SECTIONS[slot % OTHER_SECTIONS.length]];
+  const slot = Math.floor(new Date(time).getUTCMinutes() / RUN_SPACING_MINUTES);
+  return [RUN_ORDER[slot % RUN_ORDER.length]];
+}
+
+/**
+ * Refreshes a section because an app asked, unless it was checked lately
+ * or another request is already doing so. Anyone can call this, so the
+ * interval is what bounds the work: each article is still read only once.
+ */
+async function refreshOnRequest(env, id) {
+  const doc = await env.NEWS.get(key(id), 'json');
+  const age = doc?.checked ? Date.now() - Date.parse(doc.checked) : Infinity;
+  if (age < REFRESH_AFTER_MS) return;
+  const lock = `lock:${id}`;
+  if (await env.NEWS.get(lock)) return;
+  await env.NEWS.put(lock, '1', { expirationTtl: 120 });
+  await run(env, [id]);
 }
 
 export default {
@@ -113,10 +139,13 @@ export default {
 
   async fetch(request, env) {
     const url = new URL(request.url);
-    const match = url.pathname.match(/^\/v1\/sections\/([A-Z]+)$/);
-    if (request.method !== 'GET' || !match || !SECTIONS[match[1]]) {
-      return new Response('Not found', { status: 404 });
+    const match = url.pathname.match(/^\/v1\/sections\/([A-Z]+)(\/refresh)?$/);
+    if (!match || !SECTIONS[match[1]]) return new Response('Not found', { status: 404 });
+    const refreshing = Boolean(match[2]);
+    if (request.method !== (refreshing ? 'POST' : 'GET')) {
+      return new Response('Method not allowed', { status: 405 });
     }
+    if (refreshing) await refreshOnRequest(env, match[1]);
     const doc = await env.NEWS.get(key(match[1]), 'json');
     if (!doc) return new Response('Not ready', { status: 503 });
     // The app only needs the stories and their results.
@@ -124,8 +153,8 @@ export default {
       id, title, publisher, host, link, date, result,
     }));
     return Response.json(
-      { section: doc.section, updated: doc.updated, stories },
-      { headers: { 'Cache-Control': 'public, max-age=120' } },
+      { section: doc.section, updated: doc.updated, checked: doc.checked ?? doc.updated, stories },
+      { headers: { 'Cache-Control': refreshing ? 'no-store' : 'public, max-age=120' } },
     );
   },
 };

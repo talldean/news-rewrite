@@ -3,15 +3,21 @@
 A Cloudflare Worker that does the slow work ahead of time, so the app opens
 with finished headlines.
 
-Every 5 minutes it:
+Every two hours it makes ten runs, two minutes apart, one per section (Top
+stories gets two). Each run:
 
-1. reads publisher RSS feeds for Top stories and one other section (`src/feeds.js`),
-2. reads up to 14 articles it has not seen, and judges whether each is paywalled (`src/article.js`),
+1. reads the section's publisher RSS feeds (`src/feeds.js`),
+2. reads up to 18 articles it has not seen, and judges whether each is paywalled (`src/article.js`),
 3. asks Claude Haiku to rewrite each headline so it states the main point (`src/rewrite.js`),
-4. stores one JSON value per section in Workers KV.
+4. stores the section as one JSON value in Workers KV, stamped with the time of the check.
 
 The app fetches `GET /v1/sections/<ID>` (`TOP`, `WORLD`, `NATION`, `BUSINESS`,
 `TECHNOLOGY`, `SCIENCE`, `HEALTH`, `SPORTS`, `ENTERTAINMENT`).
+
+When what it gets is more than 30 minutes old, the app also sends
+`POST /v1/sections/<ID>/refresh`. That runs the steps above for the one
+section straight away and returns the result. The server ignores the request
+if the section was checked in the last 30 minutes.
 
 A publisher that declines automated readers is not worked around: its story
 is served with `"result": null` and the app reads it on the phone.
@@ -52,7 +58,6 @@ and rewritten, and the Claude tokens used: `npx wrangler tail`.
 
 ## Limits this is built around
 
-- 50 outside requests per run on the free Workers plan: about 18 feeds plus
-  14 articles and 14 Claude calls.
-- About 1,000 KV writes a day on the free plan: a section is written only
-  when it changed.
+- 50 outside requests per run on the free Workers plan: up to 11 feeds plus
+  18 articles and 18 Claude calls. This is why each run handles one section.
+- About 1,000 KV writes a day on the free plan: this schedule makes 120.

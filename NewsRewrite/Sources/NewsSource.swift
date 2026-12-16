@@ -14,18 +14,30 @@ protocol NewsSource: Sendable {
     /// The stories, plus results for any the source has already read and
     /// rewritten. Sources that only list stories use the default.
     func listing(for section: NewsSection) async throws -> Listing
+
+    /// Asks the source to bring a section up to date and returns it. Only
+    /// called after `listing(for:)` reported the section as out of date.
+    /// `nil` when the source cannot do this or the attempt failed.
+    func refreshed(_ section: NewsSection) async -> Listing?
 }
 
 /// A section's stories and whatever the source already knows about them.
 struct Listing: Sendable {
     var stories: [Story]
     var results: [Story.ID: StoryResult] = [:]
+    /// Something the reader should know about where this came from, such as
+    /// the usual source being out of reach.
+    var notice: String?
+    /// True when the source could fetch something newer if asked to.
+    var isOutOfDate = false
 }
 
 extension NewsSource {
     func listing(for section: NewsSection) async throws -> Listing {
         Listing(stories: try await stories(for: section))
     }
+
+    func refreshed(_ section: NewsSection) async -> Listing? { nil }
 
     /// Downloads a feed. Shared by every source that reads RSS or Atom.
     func download(_ url: URL) async throws -> Data {

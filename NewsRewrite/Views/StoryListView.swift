@@ -19,6 +19,19 @@ struct StoryListView: View {
         let hiddenCount = all.count - stories.count
         let isLoading = store.loadingSections.contains(section.id)
         List {
+            if store.refreshingSections.contains(section.id) {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Checking for newer stories…")
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+            if let notice = store.notices[section.id] {
+                Label(notice, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
             if let reason = store.unavailableReason {
                 Label(reason, systemImage: "info.circle")
                     .font(.footnote)
