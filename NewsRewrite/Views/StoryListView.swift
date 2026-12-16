@@ -4,6 +4,9 @@ struct StoryListView: View {
     @Environment(NewsStore.self) private var store
     let section: NewsSection
     @State private var openURL: OpenURL?
+    @State private var showingOptions = false
+    @AppStorage("showThumbnails") private var showThumbnails = false
+    @AppStorage("hidePaywalled") private var hidePaywalled = false
 
     private struct OpenURL: Identifiable {
         let url: URL
@@ -11,7 +14,9 @@ struct StoryListView: View {
     }
 
     var body: some View {
-        let stories = store.stories[section.id] ?? []
+        let all = store.stories[section.id] ?? []
+        let stories = hidePaywalled ? all.filter { store.result(for: $0)?.paywall != .paywalled } : all
+        let hiddenCount = all.count - stories.count
         let isLoading = store.loadingSections.contains(section.id)
         List {
             if let reason = store.unavailableReason {
@@ -24,9 +29,20 @@ struct StoryListView: View {
                     // Prefer the publisher's own address once it is known.
                     openURL = OpenURL(url: store.result(for: story)?.articleURL ?? story.link)
                 } label: {
-                    StoryRow(story: story, result: store.result(for: story), isBeingRead: store.readingStoryID == story.id)
+                    StoryRow(story: story, result: store.result(for: story),
+                             isBeingRead: store.isBusy(story), showsThumbnail: showThumbnails)
                 }
                 .buttonStyle(.plain)
+                // Tell the store which stories are on screen, so it reads those first.
+                .onAppear { store.setVisible(story, true) }
+                .onDisappear { store.setVisible(story, false) }
+            }
+            if hiddenCount > 0 {
+                Text("^[\(hiddenCount) paywalled story](inflect: true) hidden")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
@@ -38,21 +54,25 @@ struct StoryListView: View {
                 } else if store.failedSections.contains(section.id) {
                     ContentUnavailableView("Couldn't load stories", systemImage: "wifi.exclamationmark",
                                            description: Text("Check your connection, then pull down to try again."))
-                } else {
+                } else if hiddenCount == 0 {
                     ContentUnavailableView("No stories", systemImage: "newspaper",
                                            description: Text("Pull down to refresh."))
                 }
             }
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                if isLoading {
-                    ProgressView()
-                        .accessibilityLabel("Loading stories")
-                } else {
-                    Button("Refresh", systemImage: "arrow.clockwise") {
-                        Task { await store.load(section, force: true) }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("View options", systemImage: "slider.horizontal.3") {
+                    showingOptions = true
+                }
+                .popover(isPresented: $showingOptions) {
+                    VStack(spacing: 16) {
+                        Toggle("Thumbnails", isOn: $showThumbnails)
+                        Toggle("Hide paywalled", isOn: $hidePaywalled)
                     }
+                    .padding(20)
+                    .frame(width: 260)
+                    .presentationCompactAdaptation(.popover)
                 }
             }
         }
@@ -73,46 +93,95 @@ struct StoryRow: View {
     let story: Story
     let result: StoryResult?
     let isBeingRead: Bool
+    let showsThumbnail: Bool
 
-    /// The rewritten headline, when there is one and it differs from the original.
+    /// The published headline of the article being shown, which may be
+    /// another publisher's when the listed one was paywalled.
+    private var published: String {
+        result?.shownTitle ?? story.originalTitle
+    }
+
+    /// The rewritten headline, when there is one and it differs from the published one.
     private var rewritten: String? {
-        guard let headline = result?.headline, headline != story.originalTitle else { return nil }
+        guard let headline = result?.headline, headline != published else { return nil }
         return headline
     }
 
+    private var source: String {
+        if let shown = result?.shownPublisher {
+            "\(shown), instead of \(story.publisher)"
+        } else {
+            story.publisher
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let rewritten {
-                Text(rewritten)
-                    .font(.headline)
-                Text(story.originalTitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Original headline: \(story.originalTitle)")
-            } else {
-                Text(story.originalTitle)
-                    .font(.headline)
-                    .foregroundStyle(result == nil ? .secondary : .primary)
-            }
-            HStack(spacing: 6) {
-                Text(story.publisher)
-                if let date = story.date {
-                    Text(date, format: .relative(presentation: .named))
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let rewritten {
+                    Text(rewritten)
+                        .font(.headline)
+                    Text(published)
+                        .font(.caption2)
+                        .lineLimit(1)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Original headline: \(published)")
+                } else {
+                    Text(published)
+                        .font(.headline)
+                        .foregroundStyle(result == nil ? .secondary : .primary)
                 }
-                if isBeingRead {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .accessibilityLabel("Reading article")
+                HStack(spacing: 6) {
+                    Text(source)
+                        .lineLimit(1)
+                    if let date = story.date {
+                        Text(date, format: .relative(presentation: .named))
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                    }
+                    if isBeingRead {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .accessibilityLabel("Reading article")
+                    }
+                    Spacer(minLength: 0)
+                    PaywallBadge(result: result)
                 }
-                Spacer(minLength: 0)
-                PaywallBadge(result: result)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            if showsThumbnail {
+                Thumbnail(url: result?.imageURL)
+            }
         }
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+    }
+}
+
+/// The article's lead picture, or a grey tile until one is known.
+struct Thumbnail: View {
+    let url: URL?
+
+    var body: some View {
+        AsyncImage(url: url) { phase in
+            if let image = phase.image {
+                image
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Rectangle()
+                    .fill(.quaternary)
+                    .overlay {
+                        Image(systemName: "photo")
+                            .foregroundStyle(.tertiary)
+                    }
+            }
+        }
+        .frame(width: 76, height: 76)
+        .clipShape(.rect(cornerRadius: 10))
+        .accessibilityHidden(true)
     }
 }
 
@@ -124,7 +193,9 @@ struct PaywallBadge: View {
         case let result? where !result.wasRead:
             Label("Couldn't read", systemImage: "exclamationmark.circle")
         case let result? where result.paywall == .paywalled:
+            // Icon only; the title stays for VoiceOver.
             Label("Paywall", systemImage: "lock.fill")
+                .labelStyle(.iconOnly)
                 .foregroundStyle(.orange)
         case let result? where result.paywall == .unsure:
             Label("Paywall?", systemImage: "lock.open")

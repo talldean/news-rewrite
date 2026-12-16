@@ -1,0 +1,20 @@
+# Cloudflare Worker for News Rewrite. Deploy with `npm run deploy` (see README.md).
+name = "news-rewrite"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Every 5 minutes. Each run refreshes Top stories and one other section in
+# turn, so every section is refreshed about every 40 minutes.
+[triggers]
+crons = ["*/5 * * * *"]
+
+# One value per section. Create with `npx wrangler kv namespace create NEWS`
+# and put the id it prints here.
+[[kv_namespaces]]
+binding = "NEWS"
+id = "f16bf87bce4f459a93913dbeeecb47e0"
+
+# The Claude API key is a secret, never in this file:
+#   npx wrangler secret put ANTHROPIC_API_KEY
+# For `npm run dev`, put ANTHROPIC_API_KEY=... in .dev.vars (gitignored).

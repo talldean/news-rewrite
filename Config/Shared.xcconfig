@@ -1,0 +1,15 @@
+// Build settings shared by every configuration.
+
+// Where the app's "Give feedback" form sends mail. Empty here, so a build
+// from this repo alone has no feedback button.
+FEEDBACK_EMAIL =
+
+// The News Rewrite server (the Worker in server/), which reads and rewrites
+// stories ahead of time. Empty here, so a build from this repo alone reads
+// Google News on the phone. A URL needs `$()` between its slashes, because
+// `//` starts a comment in this file: https:/$()/example.workers.dev
+NEWS_SERVER_URL =
+
+// Private values live outside this repo. If the private settings file is
+// cloned alongside, it overrides the defaults above; if not, it is skipped.
+#include? "../../news-rewrite-notes/Private.xcconfig"

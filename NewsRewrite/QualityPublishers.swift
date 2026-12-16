@@ -24,11 +24,34 @@ enum QualityPublishers {
         "nature.com", "science.org", "scientificamerican.com", "newscientist.com",
         "statnews.com", "nationalgeographic.com", "smithsonianmag.com",
         // Sports and entertainment
-        "espn.com", "theathletic.com", "si.com", "variety.com", "hollywoodreporter.com",
+        "espn.com", "cbssports.com", "theathletic.com", "si.com", "variety.com", "hollywoodreporter.com",
+    ]
+
+    /// The same publishers by the names aggregators display. Needed because
+    /// an aggregator's list of other coverage gives a name, not a site.
+    /// Compared without regard to case. Keep in step with `domains`.
+    static let names: Set<String> = [
+        "reuters", "ap news", "associated press", "bbc", "bbc news", "npr", "pbs", "pbs news",
+        "cbc", "cbc news", "dw", "dw.com", "france 24", "al jazeera", "euronews", "euronews.com",
+        "the new york times", "the washington post", "wsj", "the wall street journal",
+        "the guardian", "financial times", "the economist", "los angeles times", "usa today",
+        "the boston globe", "chicago tribune", "the atlantic", "the new yorker", "time",
+        "time magazine", "newsweek", "propublica", "the telegraph", "the times",
+        "the independent", "the globe and mail",
+        "cnn", "nbc news", "abc news", "cbs news", "politico", "axios", "the hill", "vox", "semafor",
+        "bloomberg", "bloomberg.com", "cnbc", "fortune", "marketwatch", "barron's",
+        "ars technica", "the verge", "wired", "mit technology review", "nature", "science",
+        "scientific american", "new scientist", "stat", "stat news", "national geographic",
+        "smithsonian magazine",
+        "espn", "cbs sports", "the athletic", "sports illustrated", "variety", "the hollywood reporter",
     ]
 
     static func includes(host: String) -> Bool {
         let host = host.lowercased()
         return domains.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    static func includes(name: String) -> Bool {
+        names.contains(name.lowercased())
     }
 }

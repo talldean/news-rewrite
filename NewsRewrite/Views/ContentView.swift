@@ -6,6 +6,7 @@ struct ContentView: View {
     @Environment(NewsStore.self) private var store
     @State private var selection: NewsSection? = .top
     @State private var preferredColumn = NavigationSplitViewColumn.detail
+    @State private var showingFeedback = false
 
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $preferredColumn) {
@@ -14,8 +15,23 @@ struct ContentView: View {
                     .tag(section)
             }
             .navigationTitle("News Rewrite")
+            .safeAreaInset(edge: .bottom) {
+                // Only builds that were given a feedback address offer the form.
+                if FeedbackView.address != nil {
+                    Button("Give feedback", systemImage: "envelope") {
+                        showingFeedback = true
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(.bottom, 8)
+                }
+            }
         } detail: {
             StoryListView(section: selection ?? .top)
+        }
+        .sheet(isPresented: $showingFeedback) {
+            if let address = FeedbackView.address {
+                FeedbackView(address: address)
+            }
         }
     }
 }

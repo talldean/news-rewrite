@@ -7,6 +7,8 @@ struct FeedItem: Sendable {
     var guid: String?
     var date: Date?
     var summary = ""
+    /// The description as the feed gave it, markup included.
+    var summaryHTML = ""
     /// RSS `<source>`: the original publisher, when the feed is an aggregator's.
     var sourceName: String?
     var sourceURL: URL?
@@ -65,7 +67,10 @@ final class FeedParser: NSObject, XMLParserDelegate {
         case "title":
             current?.title = value.plainText
         case "description", "summary":
-            if current?.summary.isEmpty == true { current?.summary = value.plainText }
+            if current?.summary.isEmpty == true {
+                current?.summary = value.plainText
+                current?.summaryHTML = value
+            }
         case "link":
             if let url = URL(string: value), url.scheme?.hasPrefix("http") == true { current?.link = url }
         case "guid", "id":
@@ -97,7 +102,7 @@ final class FeedParser: NSObject, XMLParserDelegate {
     }
 }
 
-private extension String {
+extension String {
     /// The string with HTML tags removed and the common entities decoded.
     var plainText: String {
         var result = replacing(/<[^>]+>/, with: " ")

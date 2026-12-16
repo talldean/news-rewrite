@@ -3,6 +3,10 @@ import Observation
 import os
 
 /// The app's state: each section's stories and what was learned by reading them.
+///
+/// Reading and rewriting are separate stages. Several articles are read at
+/// once, each in its own hidden web view; their headlines are then rewritten
+/// one at a time, because the on-device model handles one request at a time.
 @MainActor
 @Observable
 final class NewsStore {
@@ -11,26 +15,46 @@ final class NewsStore {
     private(set) var stories: [NewsSection.ID: [Story]] = [:]
     private(set) var loadingSections: Set<NewsSection.ID> = []
     private(set) var failedSections: Set<NewsSection.ID> = []
-    /// The story being read right now.
-    private(set) var readingStoryID: Story.ID?
     private(set) var unavailableReason: String?
 
     /// What was learned about each story, keyed by story ID.
     private var results: [Story.ID: StoryResult]
-    /// Stories still to read, in order. Replaced when the user changes section.
-    private var queue: [Story] = []
-    private var isWorking = false
+    /// Stories whose articles are being read right now.
+    private var reading: Set<Story.ID> = []
+    /// Articles that have been read and are waiting for the model.
+    private var awaitingRewrite: [RewriteJob] = []
+    private var rewritingID: Story.ID?
+
+    /// The stories whose rows are on screen.
+    @ObservationIgnored private var visible: Set<Story.ID> = []
+    @ObservationIgnored private var currentSection = NewsSection.top
+    /// Stories tried this launch, so a failure isn't retried in a loop.
+    @ObservationIgnored private var attempted: Set<Story.ID> = []
+    /// Each publisher's site, learned from the feeds, keyed by the publisher's name.
+    @ObservationIgnored private var publisherHosts: [String: String] = [:]
+    /// Web views not in use, kept so the next read starts at once.
+    @ObservationIgnored private var idleLoaders: [ArticleLoader] = []
+    @ObservationIgnored private var unsavedResults = 0
+    /// The earliest moment the next page load may start.
+    @ObservationIgnored private var nextReadSlot = ContinuousClock.now
 
     private let source: any NewsSource
     private let rewriter: any HeadlineRewriter
-    private let loader = ArticleLoader()
     private let log = Logger(subsystem: "NewsRewrite", category: "NewsStore")
 
-    /// How many stories per section to read. Each takes several seconds.
-    private static let readLimit = 30
+    /// How many articles to read at once when nothing on screen is waiting.
+    private static let backgroundReaders = 4
     private static let cacheLimit = 1500
+    /// The gap between starting one page load and the next.
+    private static let readSpacing: Duration = .milliseconds(500)
 
-    init(source: any NewsSource = GoogleNewsSource(), rewriter: any HeadlineRewriter = OnDeviceRewriter()) {
+    private struct RewriteJob {
+        let storyID: Story.ID
+        let title: String
+        let text: String
+    }
+
+    init(source: any NewsSource = ServerSource.preferred(), rewriter: any HeadlineRewriter = OnDeviceRewriter()) {
         self.source = source
         self.rewriter = rewriter
         if let data = try? Data(contentsOf: Self.cacheURL),
@@ -48,103 +72,240 @@ final class NewsStore {
         results[story.id]
     }
 
-    var isWorkingThroughQueue: Bool { isWorking }
+    /// True while the story's article is being read or its headline rewritten.
+    func isBusy(_ story: Story) -> Bool {
+        reading.contains(story.id) || rewritingID == story.id || awaitingRewrite.contains { $0.storyID == story.id }
+    }
+
+    /// Called by the list as rows scroll on and off screen.
+    func setVisible(_ story: Story, _ isVisible: Bool) {
+        if isVisible {
+            visible.insert(story.id)
+        } else {
+            visible.remove(story.id)
+        }
+        schedule()
+    }
 
     // MARK: Loading
 
-    /// Fetches a section's stories and starts reading them. Reading for any
-    /// other section is put aside so the section on screen comes first.
+    /// Makes a section the one on screen, fetching its stories if needed.
     func load(_ section: NewsSection, force: Bool = false) async {
-        if force || stories[section.id] == nil, !loadingSections.contains(section.id) {
-            loadingSections.insert(section.id)
-            do {
-                let fetched = try await source.stories(for: section)
-                var seen = Set<Story.ID>()
-                stories[section.id] = fetched.filter {
-                    QualityPublishers.includes(host: $0.publisherHost) && seen.insert($0.id).inserted
-                }
-                failedSections.remove(section.id)
-                log.info("\(section.id, privacy: .public): kept \(self.stories[section.id]?.count ?? 0) of \(fetched.count) stories")
-            } catch {
-                failedSections.insert(section.id)
-                log.error("\(section.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            }
-            loadingSections.remove(section.id)
+        currentSection = section
+        if force || stories[section.id] == nil {
+            await fetch(section)
         }
-        prioritise(section)
+        schedule()
     }
 
-    private func prioritise(_ section: NewsSection) {
-        queue = (stories[section.id] ?? [])
-            .prefix(Self.readLimit)
-            .filter { needsReading($0) }
-        if !isWorking {
-            Task { await workThroughQueue() }
+    private func fetch(_ section: NewsSection) async {
+        guard !loadingSections.contains(section.id) else { return }
+        loadingSections.insert(section.id)
+        do {
+            let listing = try await source.listing(for: section)
+            let fetched = listing.stories
+            // The server has read these already. Its answer replaces a local
+            // one unless the phone got a headline where the server did not.
+            for (id, result) in listing.results where result.headline != nil || results[id]?.headline == nil {
+                results[id] = result
+            }
+            for story in fetched where !story.publisherHost.isEmpty {
+                publisherHosts[story.publisher] = story.publisherHost
+            }
+            var seen = Set<Story.ID>()
+            stories[section.id] = fetched
+                .compactMap(representedByQualityPublisher)
+                .filter { seen.insert($0.id).inserted }
+            failedSections.remove(section.id)
+            log.info("\(section.id, privacy: .public): kept \(self.stories[section.id]?.count ?? 0) of \(fetched.count) stories")
+        } catch {
+            failedSections.insert(section.id)
+            log.error("\(section.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
+        loadingSections.remove(section.id)
     }
+
+    /// True when a publisher named in a story's other coverage is on the allowlist.
+    private func isQuality(_ coverage: Coverage) -> Bool {
+        QualityPublishers.includes(name: coverage.publisher)
+            || publisherHosts[coverage.publisher].map(QualityPublishers.includes(host:)) == true
+    }
+
+    /// The story as told by a publisher on the allowlist: the lead publisher
+    /// if it is on the list, otherwise the first listed publisher that also
+    /// covered it. `nil` when no publisher on the list covered the story.
+    /// The story keeps its place in the source's order either way.
+    private func representedByQualityPublisher(_ story: Story) -> Story? {
+        if QualityPublishers.includes(host: story.publisherHost) { return story }
+        guard let chosen = story.alternates.first(where: isQuality) else { return nil }
+        return Story(
+            id: story.id,
+            originalTitle: chosen.title,
+            publisher: chosen.publisher,
+            publisherHost: publisherHosts[chosen.publisher] ?? "",
+            link: chosen.link,
+            date: story.date,
+            alternates: story.alternates.filter { $0 != chosen }
+        )
+    }
+
+    // MARK: Scheduling
 
     private func needsReading(_ story: Story) -> Bool {
+        guard !attempted.contains(story.id), !reading.contains(story.id) else { return false }
         guard let result = results[story.id] else { return true }
-        // Read again if the page was read but the rewriter wasn't available then.
-        return result.wasRead && result.headline == nil && rewriter.unavailableReason == nil && !attempted.contains(story.id)
+        // Read again if the page was read but its headline never reached the model.
+        return result.wasRead && result.headline == nil && rewriter.unavailableReason == nil
     }
 
-    /// Stories tried this launch, so a failure isn't retried in a loop.
-    private var attempted: Set<Story.ID> = []
+    /// Starts as many reads as the rules allow:
+    /// - while any story on screen is unread, enough to read all of those at
+    ///   once, plus one more for stories further down;
+    /// - otherwise four at a time, working through the rest in the background.
+    private func schedule() {
+        let onScreen = (stories[currentSection.id] ?? []).filter { visible.contains($0.id) }
+        let unread = onScreen.filter { reading.contains($0.id) || needsReading($0) }
+        let limit = unread.isEmpty ? Self.backgroundReaders : unread.count + 1
+        while reading.count < limit, let story = nextStory(onScreen: onScreen) {
+            start(story)
+        }
+    }
+
+    /// The next story to read: on screen first, then the rest of this
+    /// section, then the other sections in order.
+    private func nextStory(onScreen: [Story]) -> Story? {
+        if let story = onScreen.first(where: needsReading) { return story }
+        for section in [currentSection] + sections.filter({ $0 != currentSection }) {
+            guard let list = stories[section.id] else {
+                // Not fetched yet. Fetch it, then come back for its stories.
+                if !loadingSections.contains(section.id), !failedSections.contains(section.id) {
+                    Task {
+                        await fetch(section)
+                        schedule()
+                    }
+                    return nil
+                }
+                continue
+            }
+            if let story = list.first(where: needsReading) { return story }
+        }
+        return nil
+    }
+
+    private func start(_ story: Story) {
+        reading.insert(story.id)
+        attempted.insert(story.id)
+        Task {
+            let loader = idleLoaders.popLast() ?? ArticleLoader()
+            let (result, job) = await read(story, with: loader)
+            if idleLoaders.count < Self.backgroundReaders {
+                idleLoaders.append(loader)
+            } else {
+                loader.discard()
+            }
+            results[story.id] = result
+            reading.remove(story.id)
+            if let job {
+                awaitingRewrite.append(job)
+                rewriteNext()
+            }
+            noteResult()
+            schedule()
+        }
+    }
 
     // MARK: Reading articles
 
-    private func workThroughQueue() async {
-        isWorking = true
-        defer {
-            isWorking = false
-            readingStoryID = nil
-            save()
-        }
-        var sinceSave = 0
-        while !queue.isEmpty {
-            let story = queue.removeFirst()
-            readingStoryID = story.id
-            attempted.insert(story.id)
-            results[story.id] = await read(story)
-            sinceSave += 1
-            if sinceSave == 5 {
-                save()
-                sinceSave = 0
+    /// Reads a story's article and returns what was learned, with a job for
+    /// the model when the headline can safely be rewritten.
+    private func read(_ story: Story, with loader: ArticleLoader) async -> (StoryResult, RewriteJob?) {
+        let listed = await page(at: story.link, with: loader)
+        if let listed {
+            let paywall = PaywallDetector.classify(listed)
+            if paywall != .paywalled {
+                return outcome(for: story, page: listed, paywall: paywall, title: story.originalTitle)
             }
         }
+
+        // The listed article is paywalled or unreadable. Prefer another
+        // publisher's free article on the same story, and show that instead.
+        for coverage in story.alternates.filter(isQuality).prefix(3) {
+            guard let page = await page(at: coverage.link, with: loader),
+                  let host = page.url.host(), QualityPublishers.includes(host: host),
+                  PaywallDetector.classify(page) == .free,
+                  ArticleMatch.isAbout(title: coverage.title, text: page.text) else { continue }
+            log.info("\(story.publisher, privacy: .public) => \(coverage.publisher, privacy: .public) for: \(story.originalTitle, privacy: .public)")
+            var (result, job) = outcome(for: story, page: page, paywall: .free, title: coverage.title)
+            result.shownTitle = coverage.title
+            result.shownPublisher = coverage.publisher
+            return (result, job)
+        }
+
+        // Only this publisher has the story (or nobody else has it free): keep it.
+        if let listed {
+            return outcome(for: story, page: listed, paywall: .paywalled, title: story.originalTitle)
+        }
+        return (StoryResult(headline: nil, paywall: .unsure, articleURL: nil, wasRead: false), nil)
     }
 
-    private func read(_ story: Story) async -> StoryResult {
-        let page: PageReading
-        do {
-            page = try await loader.read(story.link)
-        } catch {
-            return StoryResult(headline: nil, paywall: .unsure, articleURL: nil, wasRead: false)
+    /// Reads one page, trying a second time if the aggregator's redirect stalls.
+    /// That happens now and then when several redirects are opened at once.
+    private func page(at url: URL, with loader: ArticleLoader) async -> PageReading? {
+        for _ in 1...2 {
+            // Opening many aggregator redirects in the same instant makes
+            // them stall, so each one starts a little after the last.
+            let slot = max(ContinuousClock.now, nextReadSlot)
+            nextReadSlot = slot + Self.readSpacing
+            try? await Task.sleep(until: slot)
+            do {
+                return try await loader.read(url)
+            } catch ArticleLoaderError.redirectNotFollowed {
+                continue
+            } catch {
+                return nil
+            }
         }
-        var result = StoryResult(headline: nil, paywall: PaywallDetector.classify(page), articleURL: page.url, wasRead: true)
+        return nil
+    }
 
+    private func outcome(for story: Story, page: PageReading, paywall: Paywall, title: String) -> (StoryResult, RewriteJob?) {
+        let result = StoryResult(headline: nil, paywall: paywall, articleURL: page.url, wasRead: true, imageURL: page.imageURL)
         unavailableReason = rewriter.unavailableReason
         // Only rewrite from text that is clearly this story's article. A wrong
         // headline is far worse than an unchanged one.
         guard unavailableReason == nil,
               page.text.count >= 400,
-              !PaywallDetector.isCutOff(page, paywall: result.paywall),
-              ArticleMatch.isAbout(title: story.originalTitle, text: page.text) else {
-            log.info("\(result.paywall.rawValue, privacy: .public) | \(story.originalTitle, privacy: .public) => (not rewritten: \(page.text.count) characters)")
-            return result
+              !PaywallDetector.isCutOff(page, paywall: paywall),
+              ArticleMatch.isAbout(title: title, text: page.text) else {
+            log.info("\(paywall.rawValue, privacy: .public) | \(title, privacy: .public) => (not rewritten: \(page.text.count) characters)")
+            return (result, nil)
         }
-        do {
-            let headline = try await rewriter.rewrite(title: story.originalTitle, articleText: page.text)
-            // An empty or runaway answer is not a headline; keep the original.
-            if !headline.isEmpty, headline.count <= 200 {
-                result.headline = headline
+        return (result, RewriteJob(storyID: story.id, title: title, text: page.text))
+    }
+
+    // MARK: Rewriting headlines
+
+    /// Hands the model its next headline, taking stories on screen first.
+    private func rewriteNext() {
+        guard rewritingID == nil, !awaitingRewrite.isEmpty else { return }
+        let index = awaitingRewrite.firstIndex { visible.contains($0.storyID) } ?? 0
+        let job = awaitingRewrite.remove(at: index)
+        rewritingID = job.storyID
+        Task {
+            do {
+                let headline = try await rewriter.rewrite(title: job.title, articleText: job.text)
+                // An empty or runaway answer is not a headline; keep the original.
+                if !headline.isEmpty, headline.count <= 200 {
+                    results[job.storyID]?.headline = headline
+                }
+                log.info("\(job.title, privacy: .public) => \(headline == job.title ? "(kept)" : headline, privacy: .public)")
+            } catch {
+                log.notice("Rewrite failed: \(String(describing: error), privacy: .public)")
             }
-            log.info("\(result.paywall.rawValue, privacy: .public) | \(story.originalTitle, privacy: .public) => \(headline == story.originalTitle ? "(kept)" : headline, privacy: .public)")
-        } catch {
-            log.notice("Rewrite failed: \(String(describing: error), privacy: .public)")
+            rewritingID = nil
+            noteResult()
+            rewriteNext()
         }
-        return result
     }
 
     // MARK: Saving
@@ -153,7 +314,17 @@ final class NewsStore {
         URL.cachesDirectory.appending(path: "results.json")
     }
 
+    /// Saves every few results, and whenever the work runs out.
+    private func noteResult() {
+        unsavedResults += 1
+        let isIdle = reading.isEmpty && awaitingRewrite.isEmpty && rewritingID == nil
+        if unsavedResults >= 8 || isIdle {
+            save()
+        }
+    }
+
     private func save() {
+        unsavedResults = 0
         // Once the cache is large, keep only results for stories still in the feeds.
         if results.count > Self.cacheLimit {
             let current = Set(stories.values.joined().map(\.id))

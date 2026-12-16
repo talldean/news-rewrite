@@ -10,9 +10,23 @@ protocol NewsSource: Sendable {
 
     /// The current stories for a section, newest or most prominent first.
     func stories(for section: NewsSection) async throws -> [Story]
+
+    /// The stories, plus results for any the source has already read and
+    /// rewritten. Sources that only list stories use the default.
+    func listing(for section: NewsSection) async throws -> Listing
+}
+
+/// A section's stories and whatever the source already knows about them.
+struct Listing: Sendable {
+    var stories: [Story]
+    var results: [Story.ID: StoryResult] = [:]
 }
 
 extension NewsSource {
+    func listing(for section: NewsSection) async throws -> Listing {
+        Listing(stories: try await stories(for: section))
+    }
+
     /// Downloads a feed. Shared by every source that reads RSS or Atom.
     func download(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url, timeoutInterval: 20)

@@ -31,6 +31,15 @@ struct Story: Identifiable, Hashable, Sendable {
     /// Where the source says the article is. For an aggregator this may be a redirect.
     let link: URL
     let date: Date?
+    /// Other publishers' articles on the same story, when the source groups them.
+    var alternates: [Coverage] = []
+}
+
+/// One publisher's article on a story.
+struct Coverage: Hashable, Sendable {
+    let title: String
+    let publisher: String
+    let link: URL
 }
 
 enum Paywall: String, Codable, Sendable {
@@ -49,4 +58,10 @@ struct StoryResult: Codable, Equatable, Sendable {
     var articleURL: URL?
     /// False when the page could not be loaded or read.
     var wasRead: Bool
+    /// The article's lead picture, when the publisher names one.
+    var imageURL: URL?
+    /// Set when another publisher's free article is shown in place of the
+    /// listed one, which was paywalled or unreadable.
+    var shownTitle: String?
+    var shownPublisher: String?
 }

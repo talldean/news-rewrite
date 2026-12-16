@@ -43,8 +43,21 @@ struct GoogleNewsSource: NewsSource {
                 publisher: publisher,
                 publisherHost: item.sourceURL?.host() ?? "",
                 link: link,
-                date: item.date
+                date: item.date,
+                alternates: Self.coverage(in: item.summaryHTML).filter { $0.publisher != publisher }
             )
+        }
+    }
+
+    /// Google's description is a list of the publishers covering the story:
+    /// `<li><a href="…">Headline</a>&nbsp;&nbsp;<font>Publisher</font></li>`.
+    static func coverage(in html: String) -> [Coverage] {
+        html.matches(of: /<a href="([^"]+)"[^>]*>(.*?)<\/a>(?:&nbsp;|\s)*<font[^>]*>(.*?)<\/font>/).compactMap { match in
+            guard let link = URL(string: String(match.1)) else { return nil }
+            // Some names carry a slogan: "ABC News - Breaking News, Latest News and Videos".
+            let name = String(match.3).plainText
+            let publisher = name.split(separator: /\s[-|–]\s/).first.map(String.init) ?? name
+            return Coverage(title: String(match.2).plainText, publisher: publisher, link: link)
         }
     }
 }

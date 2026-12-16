@@ -1,0 +1,106 @@
+import Foundation
+
+/// The News Rewrite server: publisher feeds that were read and rewritten
+/// ahead of time, so stories arrive with their results.
+///
+/// Stories the server could not read arrive without a result, and the app
+/// reads those itself. If the server cannot be reached at all, `fallback`
+/// supplies the section instead.
+struct ServerSource: NewsSource {
+    let name = "News Rewrite server"
+    let baseURL: URL
+    var fallback: (any NewsSource)?
+
+    /// The server's address from the build settings; `nil` when none is set.
+    static let configuredURL: URL? = {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "NewsServerURL") as? String,
+              let url = URL(string: value), url.scheme?.hasPrefix("http") == true, url.host != nil
+        else { return nil }
+        return url
+    }()
+
+    /// The server when the build names one, otherwise Google News on the phone.
+    static func preferred() -> any NewsSource {
+        guard let url = configuredURL else { return GoogleNewsSource() }
+        return ServerSource(baseURL: url, fallback: GoogleNewsSource())
+    }
+
+    func stories(for section: NewsSection) async throws -> [Story] {
+        try await listing(for: section).stories
+    }
+
+    func listing(for section: NewsSection) async throws -> Listing {
+        do {
+            return try await fetch(section)
+        } catch {
+            guard let fallback else { throw error }
+            return try await fallback.listing(for: section)
+        }
+    }
+
+    private func fetch(_ section: NewsSection) async throws -> Listing {
+        let url = baseURL.appending(path: "v1/sections/\(section.id)")
+        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601WithFractionalSeconds
+        let page = try decoder.decode(Page.self, from: data)
+
+        var listing = Listing(stories: [])
+        for item in page.stories {
+            listing.stories.append(Story(
+                id: "server-\(item.id)",
+                originalTitle: item.title,
+                publisher: item.publisher,
+                publisherHost: item.host,
+                link: item.link,
+                date: item.date
+            ))
+            if let result = item.result {
+                listing.results["server-\(item.id)"] = StoryResult(
+                    headline: result.headline,
+                    paywall: result.paywall,
+                    articleURL: item.link,
+                    wasRead: result.wasRead,
+                    imageURL: result.imageURL
+                )
+            }
+        }
+        return listing
+    }
+
+    private struct Page: Decodable {
+        let stories: [Item]
+    }
+
+    private struct Item: Decodable {
+        let id: String
+        let title: String
+        let publisher: String
+        let host: String
+        let link: URL
+        let date: Date?
+        let result: Result?
+    }
+
+    private struct Result: Decodable {
+        let headline: String?
+        let paywall: Paywall
+        let wasRead: Bool
+        let imageURL: URL?
+    }
+}
+
+private extension JSONDecoder.DateDecodingStrategy {
+    /// JavaScript's `toISOString()` form, for example `2026-12-16T14:35:21.426Z`.
+    static let iso8601WithFractionalSeconds = custom { decoder in
+        let text = try decoder.singleValueContainer().decode(String.self)
+        guard let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a date: \(text)"))
+        }
+        return date
+    }
+}

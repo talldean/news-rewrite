@@ -15,7 +15,18 @@ An iPhone and iPad news aggregator. It reads each article in the background and,
 5. **Rewrite.** Apple's on-device language model (the Foundation Models framework) reads the article, decides whether the published headline already states the main point, and writes a plain one if it doesn't.
 6. **Show.** The rewritten headline appears with the original in small type beneath it. Tapping a story opens the publisher's own page.
 
-Everything runs on the device. There is no server, no account and no API key.
+Out of the box everything runs on the device: no server, no account and no API key.
+
+## Optional server
+
+Reading and rewriting on the phone takes several seconds a story. The Cloudflare Worker in `server/` does the same work ahead of time, from publishers' own RSS feeds, with Claude Haiku writing the headlines, and serves one small file per section. When a build names a server (`NEWS_SERVER_URL`, see `Config/Shared.xcconfig`), the app shows its results at once and only reads on the phone what the server could not. If the server cannot be reached, the app falls back to the steps above. See `server/README.md`.
+
+## Other features
+
+- **Another source for paywalled stories.** When the listed article is paywalled or unreadable and another established publisher covers the same story for free, that article is shown instead, labelled "X, instead of Y". Paywalls are never bypassed.
+- **View options** (top right): thumbnails on or off, and hide paywalled stories.
+- **Pull down to refresh.**
+- **Give feedback**, by email, when a build supplies an address (`FEEDBACK_EMAIL`).
 
 ## Rules the app follows
 
@@ -39,6 +50,7 @@ Open `NewsRewrite.xcodeproj` in Xcode, choose an iPhone or iPad simulator, and p
 | --- | --- |
 | `NewsRewrite/Sources/NewsSource.swift` | The protocol every headline source implements |
 | `NewsRewrite/Sources/GoogleNewsSource.swift` | Google News RSS |
+| `NewsRewrite/Sources/ServerSource.swift` | The optional server, with Google News as its fallback |
 | `NewsRewrite/Sources/FeedParser.swift` | RSS and Atom parsing, shared by all feed sources |
 | `NewsRewrite/QualityPublishers.swift` | The publisher allowlist |
 | `NewsRewrite/ArticleLoader.swift` | The hidden web view that reads articles |
@@ -46,11 +58,13 @@ Open `NewsRewrite.xcodeproj` in Xcode, choose an iPhone or iPad simulator, and p
 | `NewsRewrite/HeadlineRewriter.swift` | The rewriter protocol and the on-device implementation |
 | `NewsRewrite/NewsStore.swift` | Fetching, the reading queue, caching and app state |
 | `NewsRewrite/Views/` | SwiftUI screens |
+| `Config/` | Build settings; private values come from a file outside this repo |
+| `server/` | The optional Cloudflare Worker |
 
 To add a source (another aggregator, or a publisher's own feed), write a type that conforms to `NewsSource`. To change how headlines are rewritten, write one that conforms to `HeadlineRewriter`.
 
 ## Known limits
 
-- Articles are read while the app is open, one at a time, a few seconds each.
+- Without the server, articles are read only while the app is open, a few at a time, a few seconds each.
 - Paywall flags are best effort. The app visits as a new reader, so a metered paywall can look free.
 - Some publishers block automated reading; those stories show "Couldn't read".
