@@ -1,2 +1,56 @@
-# news-rewrite
-Rewrite today's headlines to remove clickbait
+# News Rewrite
+
+Rewrite today's headlines to remove clickbait.
+
+An iPhone and iPad news aggregator. It reads each article in the background and, where the published headline conceals the point, rewrites the headline to state it. It also flags articles that are behind a paywall.
+
+**Status:** early. The pipeline works end to end; the quality of the rewrites is still being tuned.
+
+## How it works
+
+1. **Fetch.** The app reads Google News' public RSS feeds (top stories and topic sections) for the device's region and language.
+2. **Filter.** Only stories from a fixed list of established publishers are kept (`QualityPublishers.swift`).
+3. **Read.** Each article is opened in a hidden web view, which follows the aggregator's redirect to the publisher and extracts the article text. No cookies are kept, and images, video and fonts are not downloaded.
+4. **Check for a paywall.** The page's own metadata, subscription wording and the amount of readable text decide between Free, Paywall and "Paywall?" (unsure).
+5. **Rewrite.** Apple's on-device language model (the Foundation Models framework) reads the article, decides whether the published headline already states the main point, and writes a plain one if it doesn't.
+6. **Show.** The rewritten headline appears with the original in small type beneath it. Tapping a story opens the publisher's own page.
+
+Everything runs on the device. There is no server, no account and no API key.
+
+## Rules the app follows
+
+- A rewrite may only use facts from the article. If the extracted text doesn't look like the article the headline belongs to, or a paywall cut it off, the headline is left as published.
+- A headline that already states the main point is left exactly as published.
+- If the model fails or refuses, the original headline is shown.
+
+## Requirements
+
+- Xcode 27 or later.
+- iOS or iPadOS 26 or later.
+- For rewriting: a device that supports Apple Intelligence, with it switched on. Without it the app still lists stories and flags paywalls.
+
+## Building
+
+Open `NewsRewrite.xcodeproj` in Xcode, choose an iPhone or iPad simulator, and press Run. To run on your own device, select the NewsRewrite target, open Signing & Capabilities, and choose your team.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `NewsRewrite/Sources/NewsSource.swift` | The protocol every headline source implements |
+| `NewsRewrite/Sources/GoogleNewsSource.swift` | Google News RSS |
+| `NewsRewrite/Sources/FeedParser.swift` | RSS and Atom parsing, shared by all feed sources |
+| `NewsRewrite/QualityPublishers.swift` | The publisher allowlist |
+| `NewsRewrite/ArticleLoader.swift` | The hidden web view that reads articles |
+| `NewsRewrite/PaywallDetector.swift` | Paywall classification, and the check that text matches its headline |
+| `NewsRewrite/HeadlineRewriter.swift` | The rewriter protocol and the on-device implementation |
+| `NewsRewrite/NewsStore.swift` | Fetching, the reading queue, caching and app state |
+| `NewsRewrite/Views/` | SwiftUI screens |
+
+To add a source (another aggregator, or a publisher's own feed), write a type that conforms to `NewsSource`. To change how headlines are rewritten, write one that conforms to `HeadlineRewriter`.
+
+## Known limits
+
+- Articles are read while the app is open, one at a time, a few seconds each.
+- Paywall flags are best effort. The app visits as a new reader, so a metered paywall can look free.
+- Some publishers block automated reading; those stories show "Couldn't read".

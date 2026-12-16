@@ -1,0 +1,19 @@
+# Xcode build output and per-user state
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Private local files (drafts, personal builds). Never commit.
+local/
+
+# Claude Code pointer to the private notes repo (../news-rewrite-notes); local only.
+CLAUDE.md
