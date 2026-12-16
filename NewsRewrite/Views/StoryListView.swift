@@ -17,11 +17,28 @@ struct StoryListView: View {
         var id: URL { url }
     }
 
+    private func row(for story: Story) -> some View {
+        Button {
+            // Prefer the publisher's own address once it is known.
+            openURL = OpenURL(url: store.result(for: story)?.articleURL ?? story.link)
+        } label: {
+            StoryRow(story: story, result: store.result(for: story),
+                     isBeingRead: store.isBusy(story), showsThumbnail: showThumbnails)
+        }
+        .buttonStyle(.plain)
+        // Tell the store which stories are on screen, so it reads those first.
+        .onAppear { store.setVisible(story, true) }
+        .onDisappear { store.setVisible(story, false) }
+    }
+
     var body: some View {
         let all = store.stories[section.id] ?? []
         let free = all.filter { store.result(for: $0)?.paywall != .paywalled }
         let paywalledCount = hidePaywalled ? all.count - free.count : 0
-        let stories = hidePaywalled && !showingHidden ? free : all
+        let stories = hidePaywalled ? free : all
+        // Shown below the rest once the reader taps the "hidden" line.
+        let paywalled = hidePaywalled && showingHidden
+            ? all.filter { store.result(for: $0)?.paywall == .paywalled } : []
         let hiddenCount = all.count - stories.count
         let isLoading = store.loadingSections.contains(section.id)
         List {
@@ -38,30 +55,20 @@ struct StoryListView: View {
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }
-            if let reason = store.unavailableReason {
+            // Only matters when this device does the rewriting; the server's
+            // headlines do not depend on it.
+            if let reason = store.unavailableReason, store.deviceRewriteSections.contains(section.id) {
                 Label(reason, systemImage: "info.circle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            ForEach(stories) { story in
-                Button {
-                    // Prefer the publisher's own address once it is known.
-                    openURL = OpenURL(url: store.result(for: story)?.articleURL ?? story.link)
-                } label: {
-                    StoryRow(story: story, result: store.result(for: story),
-                             isBeingRead: store.isBusy(story), showsThumbnail: showThumbnails)
-                }
-                .buttonStyle(.plain)
-                // Tell the store which stories are on screen, so it reads those first.
-                .onAppear { store.setVisible(story, true) }
-                .onDisappear { store.setVisible(story, false) }
-            }
+            ForEach(stories) { row(for: $0) }
             if paywalledCount > 0 {
                 Button {
                     withAnimation { showingHidden.toggle() }
                 } label: {
                     Text(showingHidden
-                         ? "Hide ^[\(paywalledCount) paywalled story](inflect: true) again"
+                         ? "^[\(paywalledCount) paywalled story](inflect: true). Tap to hide."
                          : "^[\(paywalledCount) paywalled story](inflect: true) hidden. Tap to show.")
                         .font(.footnote)
                         .foregroundStyle(.tint)
@@ -69,6 +76,7 @@ struct StoryListView: View {
                 }
                 .listRowSeparator(.hidden)
             }
+            ForEach(paywalled) { row(for: $0) }
         }
         .listStyle(.plain)
         .navigationTitle(section.name)
@@ -153,7 +161,7 @@ struct StoryRow: View {
                     Text(rewritten)
                         .font(.headline)
                     // Says plainly that the headline above is not the publisher's.
-                    Text("\(Text("\(Image(systemName: "sparkles")) AI rewrite of:").fontWeight(.semibold)) \(published)")
+                    Text("\(Image(systemName: "sparkles")) \(published)")
                         .font(.caption2)
                         .lineLimit(1)
                         .foregroundStyle(.secondary)

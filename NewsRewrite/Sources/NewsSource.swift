@@ -28,6 +28,9 @@ struct Listing: Sendable {
     /// Something the reader should know about where this came from, such as
     /// the usual source being out of reach.
     var notice: String?
+    /// False when the source rewrote the headlines itself, so it does not
+    /// matter whether this device can.
+    var needsDeviceRewriter = true
     /// True when the source could fetch something newer if asked to.
     var isOutOfDate = false
 }

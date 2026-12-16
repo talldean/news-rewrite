@@ -60,6 +60,7 @@ struct ServerSource: NewsSource {
         let page = try decoder.decode(Page.self, from: data)
 
         var listing = Listing(stories: [])
+        listing.needsDeviceRewriter = false
         let age = page.checked?.distance(to: .now) ?? 0
         listing.isOutOfDate = !refreshing && age > Self.refreshAfter
         if let checked = page.checked, age > Self.staleAfter {

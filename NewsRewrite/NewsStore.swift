@@ -17,6 +17,8 @@ final class NewsStore {
     private(set) var failedSections: Set<NewsSection.ID> = []
     /// What the source said about a section, such as the server being out of reach.
     private(set) var notices: [NewsSection.ID: String] = [:]
+    /// Sections whose headlines this device has to rewrite itself.
+    private(set) var deviceRewriteSections: Set<NewsSection.ID> = []
     /// Sections whose source is fetching newer stories right now.
     private(set) var refreshingSections: Set<NewsSection.ID> = []
     private(set) var unavailableReason: String?
@@ -144,6 +146,11 @@ final class NewsStore {
     private func apply(_ listing: Listing, to section: NewsSection) {
         let fetched = listing.stories
         notices[section.id] = listing.notice
+        if listing.needsDeviceRewriter {
+            deviceRewriteSections.insert(section.id)
+        } else {
+            deviceRewriteSections.remove(section.id)
+        }
         // The server has read these already. Its answer replaces a local
         // one unless the phone got a headline where the server did not.
         for (id, result) in listing.results where result.headline != nil || results[id]?.headline == nil {
