@@ -5,6 +5,10 @@ struct StoryListView: View {
     let section: NewsSection
     @State private var openURL: OpenURL?
     @State private var showingOptions = false
+    /// Set by tapping the "hidden" line. Lasts until the reader leaves the
+    /// section; the Hide paywalled setting itself is not changed.
+    @State private var showingHidden = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage("showThumbnails") private var showThumbnails = false
     @AppStorage("hidePaywalled") private var hidePaywalled = false
 
@@ -15,7 +19,9 @@ struct StoryListView: View {
 
     var body: some View {
         let all = store.stories[section.id] ?? []
-        let stories = hidePaywalled ? all.filter { store.result(for: $0)?.paywall != .paywalled } : all
+        let free = all.filter { store.result(for: $0)?.paywall != .paywalled }
+        let paywalledCount = hidePaywalled ? all.count - free.count : 0
+        let stories = hidePaywalled && !showingHidden ? free : all
         let hiddenCount = all.count - stories.count
         let isLoading = store.loadingSections.contains(section.id)
         List {
@@ -50,12 +56,18 @@ struct StoryListView: View {
                 .onAppear { store.setVisible(story, true) }
                 .onDisappear { store.setVisible(story, false) }
             }
-            if hiddenCount > 0 {
-                Text("^[\(hiddenCount) paywalled story](inflect: true) hidden")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .listRowSeparator(.hidden)
+            if paywalledCount > 0 {
+                Button {
+                    withAnimation { showingHidden.toggle() }
+                } label: {
+                    Text(showingHidden
+                         ? "Hide ^[\(paywalledCount) paywalled story](inflect: true) again"
+                         : "^[\(paywalledCount) paywalled story](inflect: true) hidden. Tap to show.")
+                        .font(.footnote)
+                        .foregroundStyle(.tint)
+                        .frame(maxWidth: .infinity)
+                }
+                .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
@@ -93,9 +105,15 @@ struct StoryListView: View {
             await store.load(section, force: true)
         }
         .task(id: section) {
+            showingHidden = false
             await store.load(section)
         }
-        .sheet(item: $openURL) { item in
+        // On an iPad a sheet is a small card, so the article takes the whole screen there.
+        .sheet(item: sizeClass == .regular ? .constant(nil) : $openURL) { item in
+            SafariView(url: item.url)
+                .ignoresSafeArea()
+        }
+        .fullScreenCover(item: sizeClass == .regular ? $openURL : .constant(nil)) { item in
             SafariView(url: item.url)
                 .ignoresSafeArea()
         }

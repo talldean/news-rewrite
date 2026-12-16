@@ -53,6 +53,7 @@ Open `NewsRewrite.xcodeproj` in Xcode, choose an iPhone or iPad simulator, and p
 | `NewsRewrite/Sources/ServerSource.swift` | The optional server, with Google News as its fallback |
 | `NewsRewrite/Sources/FeedParser.swift` | RSS and Atom parsing, shared by all feed sources |
 | `NewsRewrite/QualityPublishers.swift` | The publisher allowlist |
+| `NewsRewrite/FreePublishers.swift` | Publishers never flagged as paywalled |
 | `NewsRewrite/ArticleLoader.swift` | The hidden web view that reads articles |
 | `NewsRewrite/PaywallDetector.swift` | Paywall classification, and the check that text matches its headline |
 | `NewsRewrite/HeadlineRewriter.swift` | The rewriter protocol and the on-device implementation |

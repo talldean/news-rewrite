@@ -75,7 +75,13 @@ final class NewsStore {
     // MARK: Reading state
 
     func result(for story: Story) -> StoryResult? {
-        results[story.id]
+        guard var result = results[story.id] else { return nil }
+        // The paywall check is a guess; a publisher known to be free overrides it.
+        if result.paywall != .free, result.wasRead {
+            let host = result.shownPublisher == nil ? story.publisherHost : (result.articleURL?.host() ?? "")
+            if FreePublishers.includes(host: host) { result.paywall = .free }
+        }
+        return result
     }
 
     /// True while the story's article is being read or its headline rewritten.
