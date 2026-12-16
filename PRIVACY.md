@@ -1,5 +1,7 @@
 # News Rewrite privacy policy
 
+<!-- The app shows the same text from NewsRewrite/Views/PrivacyPolicyView.swift. Change both together. -->
+
 Last updated: December 16, 2026
 
 News Rewrite is a news reader that rewrites headlines to state what each story reports. This page explains what information the app handles.

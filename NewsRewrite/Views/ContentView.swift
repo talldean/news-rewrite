@@ -42,7 +42,7 @@ struct ContentView: View {
 
 /// A short account of what the app does to headlines, with the privacy policy.
 private struct AboutNote: View {
-    private static let privacyPolicy = URL(string: "https://github.com/talldean/news-rewrite/blob/main/PRIVACY.md")!
+    @State private var showingPrivacy = false
 
     var body: some View {
         VStack(spacing: 4) {
@@ -52,10 +52,13 @@ private struct AboutNote: View {
                 are marked \(Image(systemName: "sparkles")) and show the publisher's \
                 original beneath. AI can make mistakes, so open the story to check.
                 """)
-            Link("Privacy policy", destination: Self.privacyPolicy)
+            .foregroundStyle(.secondary)
+            Button("Privacy policy") { showingPrivacy = true }
         }
         .font(.caption2)
-        .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
+        .sheet(isPresented: $showingPrivacy) {
+            PrivacyPolicyView()
+        }
     }
 }
