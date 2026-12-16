@@ -16,14 +16,18 @@ struct ContentView: View {
             }
             .navigationTitle("News Rewrite")
             .safeAreaInset(edge: .bottom) {
-                // Only builds that were given a feedback address offer the form.
-                if FeedbackView.address != nil {
-                    Button("Give feedback", systemImage: "envelope") {
-                        showingFeedback = true
+                VStack(spacing: 10) {
+                    // Only builds that were given a feedback address offer the form.
+                    if FeedbackView.address != nil {
+                        Button("Give feedback", systemImage: "envelope") {
+                            showingFeedback = true
+                        }
+                        .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.bordered)
-                    .padding(.bottom, 8)
+                    AboutNote()
                 }
+                .padding(.horizontal)
+                .padding(.bottom, 8)
             }
         } detail: {
             StoryListView(section: selection ?? .top)
@@ -33,5 +37,25 @@ struct ContentView: View {
                 FeedbackView(address: address)
             }
         }
+    }
+}
+
+/// A short account of what the app does to headlines, with the privacy policy.
+private struct AboutNote: View {
+    private static let privacyPolicy = URL(string: "https://github.com/talldean/news-rewrite/blob/main/PRIVACY.md")!
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text("""
+                News Rewrite reads each article and, where a headline hides the point, \
+                uses AI to rewrite it to say what the story reports. Rewritten headlines \
+                are marked \(Image(systemName: "sparkles")) and show the publisher's \
+                original beneath. AI can make mistakes, so open the story to check.
+                """)
+            Link("Privacy policy", destination: Self.privacyPolicy)
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
     }
 }

@@ -121,11 +121,12 @@ struct StoryRow: View {
                 if let rewritten {
                     Text(rewritten)
                         .font(.headline)
-                    Text(published)
+                    // Says plainly that the headline above is not the publisher's.
+                    Text("\(Text("\(Image(systemName: "sparkles")) AI rewrite of:").fontWeight(.semibold)) \(published)")
                         .font(.caption2)
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel("Original headline: \(published)")
+                        .accessibilityLabel("Rewritten by AI. Original headline: \(published)")
                 } else {
                     Text(published)
                         .font(.headline)
