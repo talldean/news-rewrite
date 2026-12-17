@@ -89,8 +89,9 @@ struct ServerSource: NewsSource {
         return listing
     }
 
-    /// The server refreshes every two hours; past this it has missed two turns.
-    private static let staleAfter: TimeInterval = 5 * 3600
+    /// The server's longest planned gap is six hours, overnight; past this
+    /// it has missed a turn.
+    private static let staleAfter: TimeInterval = 7 * 3600
     /// Older than this, the app asks the server to refresh the section.
     /// The server applies the same limit.
     private static let refreshAfter: TimeInterval = 30 * 60

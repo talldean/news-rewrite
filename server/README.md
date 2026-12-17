@@ -3,7 +3,7 @@
 A Cloudflare Worker that does the slow work ahead of time, so the app opens
 with finished headlines.
 
-Every two hours it makes ten runs, two minutes apart, one per section (Top
+Every two hours through the day, and every six overnight, it makes ten runs, two minutes apart, one per section (Top
 stories gets two). Each run:
 
 1. reads the section's publisher RSS feeds (`src/feeds.js`),
@@ -60,4 +60,4 @@ and rewritten, and the Claude tokens used: `npx wrangler tail`.
 
 - 50 outside requests per run on the free Workers plan: up to 11 feeds plus
   18 articles and 18 Claude calls. This is why each run handles one section.
-- About 1,000 KV writes a day on the free plan: this schedule makes 120.
+- About 1,000 KV writes a day on the free plan: this schedule makes 80.
