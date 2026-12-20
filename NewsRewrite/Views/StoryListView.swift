@@ -9,8 +9,8 @@ struct StoryListView: View {
     /// section; the Hide paywalled setting itself is not changed.
     @State private var showingHidden = false
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @AppStorage("showThumbnails") private var showThumbnails = false
-    @AppStorage("hidePaywalled") private var hidePaywalled = false
+    @AppStorage("showThumbnails") private var showThumbnails = true
+    @AppStorage("hidePaywalled") private var hidePaywalled = true
 
     private struct OpenURL: Identifiable {
         let url: URL

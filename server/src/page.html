@@ -113,7 +113,8 @@ const state = {
 };
 
 for (const key of ['thumbnails', 'hidePaywalled']) {
-  $(key).checked = localStorage.getItem(key) === 'true';
+  // Both are on until the reader turns one off.
+  $(key).checked = localStorage.getItem(key) !== 'false';
   $(key).addEventListener('change', () => {
     localStorage.setItem(key, $(key).checked);
     render();
