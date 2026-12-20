@@ -6,7 +6,11 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
+<!-- Filled in by the server; empty when no feedback address is set. -->
+<meta name="feedback" content="%FEEDBACK_EMAIL%">
 <title>News Rewrite</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
 <style>
   :root {
     --bg: #ffffff; --text: #111111; --dim: #6b6b70; --line: #e3e3e8;
@@ -28,8 +32,9 @@
     position: sticky; top: 0; z-index: 1; background: var(--bg);
     border-bottom: 1px solid var(--line); padding: 14px 0 0;
   }
-  .top { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
-  h1 { font-size: 22px; margin: 0; flex: 1; }
+  .top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; flex: 1; display: flex; align-items: center; gap: 10px; }
+  h1 img { width: 30px; height: 30px; border-radius: 7px; }
   label { font-size: 13px; color: var(--dim); white-space: nowrap; cursor: pointer; }
   nav { display: flex; gap: 4px; overflow-x: auto; margin-top: 10px; }
   nav button {
@@ -55,18 +60,27 @@
   .thumb {
     width: 84px; height: 84px; flex: none; border-radius: 10px; object-fit: cover; background: var(--tile);
   }
+  /* No picture: the tile with a small picture symbol, as in the app. */
+  .thumb.none { display: flex; align-items: center; justify-content: center; color: var(--dim); opacity: 0.6; }
+  .thumb.none svg { width: 26px; height: 26px; }
   .reveal {
     display: block; width: 100%; font: inherit; font-size: 13px; color: var(--tint);
     background: none; border: 0; padding: 16px 0; cursor: pointer;
   }
   footer { font-size: 12px; color: var(--dim); padding-top: 24px; text-align: center; }
+  #feedback {
+    display: inline-block; margin-bottom: 14px; padding: 7px 16px; border: 1px solid var(--line);
+    border-radius: 999px; font-size: 14px; color: var(--tint); text-decoration: none;
+  }
+  #feedback:hover { background: var(--tile); }
+  #feedback[hidden] { display: none; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div class="top">
-      <h1>News Rewrite</h1>
+      <h1><img src="/icon.png" alt="">News Rewrite</h1>
       <label><input type="checkbox" id="thumbnails"> Thumbnails</label>
       <label><input type="checkbox" id="hidePaywalled"> Hide paywalled</label>
     </div>
@@ -75,9 +89,12 @@
   <div id="status" class="status" hidden></div>
   <main id="stories"></main>
   <footer>
+    <a id="feedback" hidden>✉ Give feedback</a>
+    <div>
     News Rewrite reads each article and, where a headline hides the point, uses AI to rewrite it to say
     what the story reports. Rewritten headlines are marked ✦ and show the publisher's original beneath.
     AI can make mistakes, so open the story to check.
+    </div>
   </footer>
 </div>
 <script>
@@ -96,6 +113,11 @@ const REFRESH_AFTER_MS = 30 * 60 * 1000;
 // The server's longest planned gap is six hours; past this it has missed a turn.
 const STALE_AFTER_MS = 7 * 60 * 60 * 1000;
 
+// Shown in a story's tile when there is no picture to show. Fixed markup, never feed text.
+const NO_PICTURE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" '
+  + 'stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/>'
+  + '<circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/></svg>';
+
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -111,6 +133,13 @@ const state = {
   // Guards against an answer for a section the reader has since left.
   request: 0,
 };
+
+// Only servers that were given a feedback address offer the link.
+const feedbackAddress = document.querySelector('meta[name="feedback"]').content;
+if (/^[^@\s]+@[^@\s]+$/.test(feedbackAddress)) {
+  $('feedback').href = `mailto:${feedbackAddress}?subject=${encodeURIComponent('News Rewrite feedback')}`;
+  $('feedback').hidden = false;
+}
 
 for (const key of ['thumbnails', 'hidePaywalled']) {
   // Both are on until the reader turns one off.
@@ -181,8 +210,17 @@ function row(story) {
     image.alt = '';
     image.loading = 'lazy';
     image.referrerPolicy = 'no-referrer';
+    // Some publishers answer another site's request for a picture with an
+    // error or a one-pixel blank. Either way, show the plain tile.
+    const tile = el('div', 'thumb none');
+    tile.innerHTML = NO_PICTURE;
+    const blank = () => image.replaceWith(tile);
+    image.addEventListener('error', blank);
+    image.addEventListener('load', () => {
+      if (image.naturalWidth < 8 || image.naturalHeight < 8) blank();
+    });
     if (result && /^https?:\/\//i.test(result.imageURL || '')) image.src = result.imageURL;
-    link.append(image);
+    link.append(result && image.src ? image : tile);
   }
   return link;
 }
@@ -210,7 +248,8 @@ function render() {
 }
 
 async function fetchSection(id, refreshing) {
-  const response = await fetch(`/v1/sections/${id}${refreshing ? '/refresh' : ''}`, {
+  // The full address, so the page also works when opened with a password in its address.
+  const response = await fetch(`${location.origin}/v1/sections/${id}${refreshing ? '/refresh' : ''}`, {
     method: refreshing ? 'POST' : 'GET',
     cache: 'no-store',
   });

@@ -17,6 +17,9 @@ The app fetches `GET /v1/sections/<ID>` (`TOP`, `WORLD`, `NATION`, `BUSINESS`,
 `GET /` serves a web version of the app (`src/page.html`): one page with no
 build step that reads the same addresses. It asks search engines not to index it.
 
+The page offers a "Give feedback" link, which opens an email, when the
+`FEEDBACK_EMAIL` variable is set.
+
 The page is behind a password: the browser asks for one, any user name is
 accepted, and the password is the `WEB_PASSWORD` secret. Set it with
 `npx wrangler secret put WEB_PASSWORD`; until then the page answers 503. The

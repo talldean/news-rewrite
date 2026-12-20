@@ -2,6 +2,9 @@
 //
 //   swift scripts/make-icon.swift NewsRewrite/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 //
+// The web page uses a small copy; after changing the icon, remake it with
+//   sips -Z 192 NewsRewrite/Assets.xcassets/AppIcon.appiconset/AppIcon.png --out server/src/icon.png
+//
 // The picture is square with no transparency; iOS rounds the corners itself.
 
 import CoreGraphics

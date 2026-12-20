@@ -3,7 +3,9 @@
 //
 //   GET  /v1/sections/<ID>           the section's stories, with results where ready
 //   GET  /                           the web version of the app (page.html),
-//                                    behind the WEB_PASSWORD secret
+//                                    behind the WEB_PASSWORD secret; offers a
+//                                    feedback link when FEEDBACK_EMAIL is set
+//   GET  /icon.png                   the app icon, for that page
 //   POST /v1/sections/<ID>/refresh   the same, after refreshing the section
 //                                    now if it has not been checked lately
 //
@@ -14,6 +16,7 @@ import { SECTIONS, loadSection } from './feeds.js';
 import { readArticle, canRewrite } from './article.js';
 import { makeRewriter } from './rewrite.js';
 import page from './page.html';
+import icon from './icon.png';
 
 /**
  * Articles read per run. A run handles one section: up to 11 feeds, then an
@@ -172,6 +175,13 @@ export default {
 
   async fetch(request, env) {
     const url = new URL(request.url);
+    // The app's icon, for the page's title and browser tab. Not secret, and
+    // browsers do not always send the password when fetching a tab icon.
+    if (url.pathname === '/icon.png' && request.method === 'GET') {
+      return new Response(icon, {
+        headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' },
+      });
+    }
     // The app fetches its data from the workers.dev address. The web page,
     // and any other address the Worker is given, asks for the password.
     const forApp = url.hostname.endsWith('.workers.dev') && url.pathname !== '/';
@@ -180,7 +190,9 @@ export default {
       if (refusal) return refusal;
     }
     if (url.pathname === '/' && request.method === 'GET') {
-      return new Response(page, {
+      // Only a plain address is put into the page; anything else leaves it out.
+      const feedback = /^[\w.+-]+@[\w.-]+$/.test(env.FEEDBACK_EMAIL ?? '') ? env.FEEDBACK_EMAIL : '';
+      return new Response(page.replace('%FEEDBACK_EMAIL%', feedback), {
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
