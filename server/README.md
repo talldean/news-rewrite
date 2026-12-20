@@ -14,6 +14,15 @@ stories gets two). Each run:
 The app fetches `GET /v1/sections/<ID>` (`TOP`, `WORLD`, `NATION`, `BUSINESS`,
 `TECHNOLOGY`, `SCIENCE`, `HEALTH`, `SPORTS`, `ENTERTAINMENT`).
 
+`GET /` serves a web version of the app (`src/page.html`): one page with no
+build step that reads the same addresses. It asks search engines not to index it.
+
+The page is behind a password: the browser asks for one, any user name is
+accepted, and the password is the `WEB_PASSWORD` secret. Set it with
+`npx wrangler secret put WEB_PASSWORD`; until then the page answers 503. The
+data addresses stay open on the `workers.dev` address, which the app uses,
+and need the password on any other address.
+
 When what it gets is more than 30 minutes old, the app also sends
 `POST /v1/sections/<ID>/refresh`. That runs the steps above for the one
 section straight away and returns the result. The server ignores the request

@@ -2,6 +2,8 @@
 // rewrites the headlines, and serves one small JSON file per section.
 //
 //   GET  /v1/sections/<ID>           the section's stories, with results where ready
+//   GET  /                           the web version of the app (page.html),
+//                                    behind the WEB_PASSWORD secret
 //   POST /v1/sections/<ID>/refresh   the same, after refreshing the section
 //                                    now if it has not been checked lately
 //
@@ -11,6 +13,7 @@
 import { SECTIONS, loadSection } from './feeds.js';
 import { readArticle, canRewrite } from './article.js';
 import { makeRewriter } from './rewrite.js';
+import page from './page.html';
 
 /**
  * Articles read per run. A run handles one section: up to 11 feeds, then an
@@ -132,6 +135,36 @@ async function refreshOnRequest(env, id) {
   await run(env, [id]);
 }
 
+/**
+ * Light protection for the web page: the browser's own password box (HTTP
+ * Basic). Any user name is accepted; the password is the WEB_PASSWORD
+ * secret. Returns a response to send instead, or null to carry on. With no
+ * password set the page stays closed.
+ */
+async function refuse(request, env) {
+  if (!env.WEB_PASSWORD) return new Response('The web page is not set up.', { status: 503 });
+  let given = '';
+  const [scheme, encoded] = (request.headers.get('Authorization') ?? '').split(' ');
+  if (scheme === 'Basic' && encoded) {
+    try {
+      const decoded = new TextDecoder().decode(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
+      given = decoded.slice(decoded.indexOf(':') + 1);
+    } catch {
+      // Not valid Base64: treated as no password.
+    }
+  }
+  // Compare digests, so the time taken says nothing about the password.
+  const digest = (text) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const [a, b] = (await Promise.all([digest(given), digest(env.WEB_PASSWORD)])).map((d) => new Uint8Array(d));
+  let difference = 0;
+  for (let i = 0; i < a.length; i++) difference |= a[i] ^ b[i];
+  if (difference === 0) return null;
+  return new Response('Password needed.', {
+    status: 401,
+    headers: { 'WWW-Authenticate': 'Basic realm="News Rewrite", charset="UTF-8"', 'Cache-Control': 'no-store' },
+  });
+}
+
 export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(run(env, sectionsFor(controller.scheduledTime)));
@@ -139,6 +172,25 @@ export default {
 
   async fetch(request, env) {
     const url = new URL(request.url);
+    // The app fetches its data from the workers.dev address. The web page,
+    // and any other address the Worker is given, asks for the password.
+    const forApp = url.hostname.endsWith('.workers.dev') && url.pathname !== '/';
+    if (!forApp) {
+      const refusal = await refuse(request, env);
+      if (refusal) return refusal;
+    }
+    if (url.pathname === '/' && request.method === 'GET') {
+      return new Response(page, {
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          // A personal page: keep it out of search engines.
+          'X-Robots-Tag': 'noindex, nofollow',
+          'Content-Security-Policy':
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: http:; connect-src 'self'; base-uri 'none'; form-action 'none'",
+        },
+      });
+    }
     const match = url.pathname.match(/^\/v1\/sections\/([A-Z]+)(\/refresh)?$/);
     if (!match || !SECTIONS[match[1]]) return new Response('Not found', { status: 404 });
     const refreshing = Boolean(match[2]);

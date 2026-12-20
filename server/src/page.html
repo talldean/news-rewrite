@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>News Rewrite</title>
+<style>
+  :root {
+    --bg: #ffffff; --text: #111111; --dim: #6b6b70; --line: #e3e3e8;
+    --tile: #ededf0; --tint: #0a66d8; --warn: #b85c00; --lock: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000; --text: #f5f5f7; --dim: #98989f; --line: #26262a;
+      --tile: #1c1c1f; --tint: #4a9eff; --warn: #ff9f0a; --lock: #ff9f0a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 20px 40px; }
+  header {
+    position: sticky; top: 0; z-index: 1; background: var(--bg);
+    border-bottom: 1px solid var(--line); padding: 14px 0 0;
+  }
+  .top { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; flex: 1; }
+  label { font-size: 13px; color: var(--dim); white-space: nowrap; cursor: pointer; }
+  nav { display: flex; gap: 4px; overflow-x: auto; margin-top: 10px; }
+  nav button {
+    font: inherit; font-size: 14px; color: var(--dim); background: none; border: 0;
+    border-bottom: 2px solid transparent; padding: 8px 10px; cursor: pointer; white-space: nowrap;
+  }
+  nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--tint); font-weight: 600; }
+  .status { font-size: 13px; color: var(--dim); padding: 12px 0 0; }
+  .status.warn { color: var(--warn); }
+  .story {
+    display: flex; gap: 14px; align-items: flex-start; padding: 14px 0;
+    border-bottom: 1px solid var(--line); color: inherit; text-decoration: none;
+  }
+  .story:hover .headline { text-decoration: underline; }
+  .words { flex: 1; min-width: 0; }
+  .headline { font-size: 17px; font-weight: 600; }
+  .headline.unread { color: var(--dim); }
+  .original, .meta { font-size: 12px; color: var(--dim); margin-top: 4px; }
+  .original { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { display: flex; gap: 8px; }
+  .meta .badge { margin-left: auto; }
+  .lock { color: var(--lock); }
+  .thumb {
+    width: 84px; height: 84px; flex: none; border-radius: 10px; object-fit: cover; background: var(--tile);
+  }
+  .reveal {
+    display: block; width: 100%; font: inherit; font-size: 13px; color: var(--tint);
+    background: none; border: 0; padding: 16px 0; cursor: pointer;
+  }
+  footer { font-size: 12px; color: var(--dim); padding-top: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="top">
+      <h1>News Rewrite</h1>
+      <label><input type="checkbox" id="thumbnails"> Thumbnails</label>
+      <label><input type="checkbox" id="hidePaywalled"> Hide paywalled</label>
+    </div>
+    <nav id="sections" role="tablist"></nav>
+  </header>
+  <div id="status" class="status" hidden></div>
+  <main id="stories"></main>
+  <footer>
+    News Rewrite reads each article and, where a headline hides the point, uses AI to rewrite it to say
+    what the story reports. Rewritten headlines are marked ✦ and show the publisher's original beneath.
+    AI can make mistakes, so open the story to check.
+  </footer>
+</div>
+<script>
+// The web version of the app's story list. It shows what the server has
+// already worked out; it reads no articles itself.
+
+const SECTIONS = [
+  ['TOP', 'Top stories'], ['WORLD', 'World'], ['NATION', 'National'], ['BUSINESS', 'Business'],
+  ['TECHNOLOGY', 'Technology'], ['SCIENCE', 'Science'], ['HEALTH', 'Health'], ['SPORTS', 'Sports'],
+  ['ENTERTAINMENT', 'Entertainment'],
+];
+// Publishers never flagged as paywalled. Mirrors the app's FreePublishers.swift.
+const FREE_PUBLISHERS = ['abcnews.go.com', 'abcnews.com', 'aljazeera.com'];
+// Older than this, the page asks the server to refresh the section. The server applies the same limit.
+const REFRESH_AFTER_MS = 30 * 60 * 1000;
+// The server's longest planned gap is six hours; past this it has missed a turn.
+const STALE_AFTER_MS = 7 * 60 * 60 * 1000;
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+};
+
+const state = {
+  section: SECTIONS.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'TOP',
+  stories: [],
+  showingHidden: false,
+  // Guards against an answer for a section the reader has since left.
+  request: 0,
+};
+
+for (const key of ['thumbnails', 'hidePaywalled']) {
+  $(key).checked = localStorage.getItem(key) === 'true';
+  $(key).addEventListener('change', () => {
+    localStorage.setItem(key, $(key).checked);
+    render();
+  });
+}
+
+function setStatus(text, warn) {
+  $('status').hidden = !text;
+  $('status').textContent = text || '';
+  $('status').className = warn ? 'status warn' : 'status';
+}
+
+function isFree(host) {
+  host = (host || '').toLowerCase();
+  return FREE_PUBLISHERS.some((domain) => host === domain || host.endsWith('.' + domain));
+}
+
+function paywall(story) {
+  const result = story.result;
+  if (!result || !result.wasRead) return null;
+  return isFree(story.host) ? 'free' : result.paywall;
+}
+
+function ago(date) {
+  const minutes = Math.round((Date.now() - Date.parse(date)) / 60000);
+  if (!Number.isFinite(minutes)) return '';
+  const format = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+  if (minutes < 60) return format.format(-Math.max(minutes, 0), 'minute');
+  if (minutes < 60 * 24) return format.format(-Math.round(minutes / 60), 'hour');
+  return format.format(-Math.round(minutes / 1440), 'day');
+}
+
+function row(story) {
+  const result = story.result;
+  const link = el('a', 'story');
+  // Only web addresses are followed; a feed could carry anything.
+  if (/^https?:\/\//i.test(story.link)) link.href = story.link;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+
+  const words = el('div', 'words');
+  const rewritten = result && result.headline && result.headline !== story.title ? result.headline : null;
+  words.append(el('div', result ? 'headline' : 'headline unread', rewritten || story.title));
+  if (rewritten) {
+    const original = el('div', 'original', '✦ ' + story.title);
+    original.title = 'Rewritten by AI. Original headline: ' + story.title;
+    words.append(original);
+  }
+  const meta = el('div', 'meta');
+  meta.append(el('span', null, story.publisher));
+  if (story.date) meta.append(el('span', null, ago(story.date)));
+  const kind = paywall(story);
+  if (result && !result.wasRead) meta.append(el('span', 'badge', "Couldn't read"));
+  else if (kind === 'paywalled') {
+    const badge = el('span', 'badge lock', '🔒');
+    badge.title = 'Paywall';
+    meta.append(badge);
+  } else if (kind === 'unsure') meta.append(el('span', 'badge', 'Paywall?'));
+  words.append(meta);
+  link.append(words);
+
+  if ($('thumbnails').checked) {
+    const image = el('img', 'thumb');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.referrerPolicy = 'no-referrer';
+    if (result && /^https?:\/\//i.test(result.imageURL || '')) image.src = result.imageURL;
+    link.append(image);
+  }
+  return link;
+}
+
+function render() {
+  const list = $('stories');
+  list.replaceChildren();
+  const hide = $('hidePaywalled').checked;
+  const locked = hide ? state.stories.filter((story) => paywall(story) === 'paywalled') : [];
+  const shown = hide ? state.stories.filter((story) => paywall(story) !== 'paywalled') : state.stories;
+  for (const story of shown) list.append(row(story));
+  if (locked.length) {
+    const noun = locked.length === 1 ? 'paywalled story' : 'paywalled stories';
+    const button = el('button', 'reveal', state.showingHidden
+      ? `${locked.length} ${noun}. Click to hide.`
+      : `${locked.length} ${noun} hidden. Click to show.`);
+    button.addEventListener('click', () => {
+      state.showingHidden = !state.showingHidden;
+      render();
+    });
+    list.append(button);
+    // Revealed stories go below the rest, so the reader can keep scrolling.
+    if (state.showingHidden) for (const story of locked) list.append(row(story));
+  }
+}
+
+async function fetchSection(id, refreshing) {
+  const response = await fetch(`/v1/sections/${id}${refreshing ? '/refresh' : ''}`, {
+    method: refreshing ? 'POST' : 'GET',
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(`The server answered ${response.status}`);
+  return response.json();
+}
+
+async function load(id) {
+  const request = ++state.request;
+  state.section = id;
+  state.stories = [];
+  state.showingHidden = false;
+  history.replaceState(null, '', '#' + id);
+  for (const button of $('sections').children) {
+    button.setAttribute('aria-selected', button.dataset.id === id);
+  }
+  render();
+  setStatus('Loading stories…');
+  try {
+    let page = await fetchSection(id, false);
+    if (request !== state.request) return;
+    state.stories = page.stories;
+    render();
+    let age = Date.now() - Date.parse(page.checked);
+    if (age > REFRESH_AFTER_MS) {
+      setStatus('Checking for newer stories…');
+      try {
+        page = await fetchSection(id, true);
+        if (request !== state.request) return;
+        state.stories = page.stories;
+        render();
+        age = Date.now() - Date.parse(page.checked);
+      } catch {
+        // Keep showing what the first request returned.
+      }
+    }
+    if (age > STALE_AFTER_MS) {
+      setStatus(`The server last refreshed this section ${ago(page.checked)}. New stories may be missing.`, true);
+    } else if (!state.stories.length) setStatus('No stories.');
+    else setStatus('');
+  } catch (error) {
+    if (request !== state.request) return;
+    setStatus(`Couldn't load stories. ${error.message}. Reload the page to try again.`, true);
+  }
+}
+
+for (const [id, name] of SECTIONS) {
+  const button = el('button', null, name);
+  button.dataset.id = id;
+  button.setAttribute('role', 'tab');
+  button.addEventListener('click', () => load(id));
+  $('sections').append(button);
+}
+load(state.section);
+</script>
+</body>
+</html>
