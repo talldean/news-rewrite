@@ -36,10 +36,11 @@
   h1 { font-size: 22px; margin: 0; flex: 1; display: flex; align-items: center; gap: 10px; }
   h1 img { width: 30px; height: 30px; border-radius: 7px; }
   label { font-size: 13px; color: var(--dim); white-space: nowrap; cursor: pointer; }
-  nav { display: flex; gap: 4px; overflow-x: auto; margin-top: 10px; }
+  nav { display: flex; gap: 2px; overflow-x: auto; margin-top: 10px; scrollbar-width: none; }
+  nav::-webkit-scrollbar { display: none; }
   nav button {
     font: inherit; font-size: 14px; color: var(--dim); background: none; border: 0;
-    border-bottom: 2px solid transparent; padding: 8px 10px; cursor: pointer; white-space: nowrap;
+    border-bottom: 2px solid transparent; padding: 8px 8px; cursor: pointer; white-space: nowrap;
   }
   nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--tint); font-weight: 600; }
   .status { font-size: 13px; color: var(--dim); padding: 12px 0 0; }
@@ -63,6 +64,22 @@
   /* No picture: the tile with a small picture symbol, as in the app. */
   .thumb.none { display: flex; align-items: center; justify-content: center; color: var(--dim); opacity: 0.6; }
   .thumb.none svg { width: 26px; height: 26px; }
+  /* Statistics tab */
+  .ranges { display: flex; gap: 6px; padding-top: 14px; align-items: center; flex-wrap: wrap; }
+  .ranges button {
+    font: inherit; font-size: 13px; color: var(--dim); background: none; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px;
+  }
+  .ranges button[aria-pressed="true"] { color: var(--text); border-color: var(--tint); }
+  .ranges span { font-size: 12px; color: var(--dim); margin-left: 6px; }
+  h2 { font-size: 17px; margin: 28px 0 2px; }
+  .about { font-size: 12px; color: var(--dim); margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { font-size: 12px; font-weight: 500; color: var(--dim); text-align: right; padding: 4px 0 4px 12px; }
+  td { padding: 5px 0 5px 12px; text-align: right; font-variant-numeric: tabular-nums; border-top: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: nowrap; }
+  td.bar { width: 45%; }
+  td.bar div { height: 8px; border-radius: 4px; background: var(--tint); min-width: 2px; }
   .reveal {
     display: block; width: 100%; font: inherit; font-size: 13px; color: var(--tint);
     background: none; border: 0; padding: 16px 0; cursor: pointer;
@@ -126,8 +143,13 @@ const el = (tag, className, text) => {
   return node;
 };
 
+// The last tab: what the server's log says about each publisher.
+const STATS = 'STATS';
+const TABS = [...SECTIONS, [STATS, 'Statistics']];
+
 const state = {
-  section: SECTIONS.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'TOP',
+  section: TABS.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'TOP',
+  statsDays: '30',
   stories: [],
   showingHidden: false,
   // Guards against an answer for a section the reader has since left.
@@ -146,7 +168,7 @@ for (const key of ['thumbnails', 'hidePaywalled']) {
   $(key).checked = localStorage.getItem(key) !== 'false';
   $(key).addEventListener('change', () => {
     localStorage.setItem(key, $(key).checked);
-    render();
+    if (state.section !== STATS) render();
   });
 }
 
@@ -183,6 +205,17 @@ function row(story) {
   if (/^https?:\/\//i.test(story.link)) link.href = story.link;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
+  // Tell the server's log that this story was opened. Middle-click counts too.
+  const opened = (event) => {
+    if (event.type === 'auxclick' && event.button !== 1) return;
+    fetch(`${location.origin}/v1/views`, {
+      method: 'POST',
+      keepalive: true,
+      body: JSON.stringify({ section: state.section, id: story.id }),
+    }).catch(() => {});
+  };
+  link.addEventListener('click', opened);
+  link.addEventListener('auxclick', opened);
 
   const words = el('div', 'words');
   const rewritten = result && result.headline && result.headline !== story.title ? result.headline : null;
@@ -258,6 +291,7 @@ async function fetchSection(id, refreshing) {
 }
 
 async function load(id) {
+  if (id === STATS) return loadStats();
   const request = ++state.request;
   state.section = id;
   state.stories = [];
@@ -296,7 +330,97 @@ async function load(id) {
   }
 }
 
-for (const [id, name] of SECTIONS) {
+function table(title, about, columns, rows) {
+  const parts = [el('h2', null, title), el('p', 'about', about)];
+  if (!rows.length) return [...parts, el('p', 'about', 'Nothing logged yet.')];
+  const grid = el('table');
+  const head = el('tr');
+  for (const column of columns) head.append(el('th', null, column));
+  grid.append(head);
+  for (const cells of rows) {
+    const line = el('tr');
+    for (const cell of cells) {
+      if (typeof cell === 'object') {
+        // A share of the largest value in the table, drawn as a bar.
+        const bar = el('td', 'bar');
+        const fill = el('div');
+        fill.style.width = `${Math.round(cell.share * 100)}%`;
+        bar.append(fill);
+        line.append(bar);
+      } else line.append(el('td', null, String(cell)));
+    }
+    grid.append(line);
+  }
+  return [...parts, grid];
+}
+
+function renderStats(stats) {
+  const list = $('stories');
+  list.replaceChildren();
+  const ranges = el('div', 'ranges');
+  for (const [days, name] of [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['all', 'Everything']]) {
+    const button = el('button', null, name);
+    button.setAttribute('aria-pressed', state.statsDays === days);
+    button.addEventListener('click', () => {
+      state.statsDays = days;
+      loadStats();
+    });
+    ranges.append(button);
+  }
+  if (stats) {
+    ranges.append(el('span', null, stats.since
+      ? `The log starts ${stats.since}. ${stats.days} ${stats.days === 1 ? 'day' : 'days'} shown.`
+      : 'The log is empty so far.'));
+  }
+  list.append(ranges);
+  if (!stats) return;
+
+  const by = (field) => stats.publishers.filter((row) => row[field] > 0).sort((a, b) => b[field] - a[field]);
+  const counted = (field) => {
+    const rows = by(field);
+    const most = rows.length ? rows[0][field] : 1;
+    return rows.map((row) => [row.publisher, row[field], { share: row[field] / most }]);
+  };
+  list.append(...table('Stories loaded', 'How many stories from each publisher the server put into the lists.',
+    ['Publisher', 'Stories', ''], counted('loaded')));
+  list.append(...table('Stories opened', 'How many stories from each publisher were opened from this page.',
+    ['Publisher', 'Opened', ''], counted('viewed')));
+  const judged = stats.publishers
+    .map((row) => ({ ...row, judged: row.rewritten + row.kept }))
+    .filter((row) => row.judged > 0)
+    .map((row) => ({ ...row, rate: row.rewritten / row.judged }))
+    .sort((a, b) => b.rate - a.rate || b.judged - a.judged);
+  list.append(...table('Headlines rewritten',
+    'Of the headlines AI judged, the share it rewrote. Most rewritten at the top, least at the bottom.',
+    ['Publisher', 'Rewritten', 'Kept', 'Share', ''],
+    judged.map((row) => [row.publisher, row.rewritten, row.kept, `${Math.round(row.rate * 100)}%`, { share: row.rate }])));
+}
+
+async function loadStats() {
+  const request = ++state.request;
+  state.section = STATS;
+  state.stories = [];
+  history.replaceState(null, '', '#' + STATS);
+  for (const button of $('sections').children) {
+    button.setAttribute('aria-selected', button.dataset.id === STATS);
+  }
+  renderStats(null);
+  setStatus('Loading statistics…');
+  try {
+    const query = state.statsDays === 'all' ? '' : `?days=${state.statsDays}`;
+    const response = await fetch(`${location.origin}/v1/stats${query}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`The server answered ${response.status}`);
+    const stats = await response.json();
+    if (request !== state.request) return;
+    renderStats(stats);
+    setStatus('');
+  } catch (error) {
+    if (request !== state.request) return;
+    setStatus(`Couldn't load statistics. ${error.message}. Reload the page to try again.`, true);
+  }
+}
+
+for (const [id, name] of TABS) {
   const button = el('button', null, name);
   button.dataset.id = id;
   button.setAttribute('role', 'tab');

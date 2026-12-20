@@ -17,6 +17,11 @@ The app fetches `GET /v1/sections/<ID>` (`TOP`, `WORLD`, `NATION`, `BUSINESS`,
 `GET /` serves a web version of the app (`src/page.html`): one page with no
 build step that reads the same addresses. It asks search engines not to index it.
 
+Its last tab, Statistics, shows per-publisher totals from a daily log the
+Worker keeps in KV (`src/stats.js`): stories loaded, headlines rewritten or
+kept, and stories opened from the page. `GET /v1/stats` returns the totals
+and `POST /v1/views` records an opened story; both need the password.
+
 The page offers a "Give feedback" link, which opens an email, when the
 `FEEDBACK_EMAIL` variable is set.
 
@@ -72,4 +77,5 @@ and rewritten, and the Claude tokens used: `npx wrangler tail`.
 
 - 50 outside requests per run on the free Workers plan: up to 11 feeds plus
   18 articles and 18 Claude calls. This is why each run handles one section.
-- About 1,000 KV writes a day on the free plan: this schedule makes 80.
+- About 1,000 KV writes a day on the free plan: this schedule makes about 160: one for
+  the section and one for the log on each run, plus one per opened story.

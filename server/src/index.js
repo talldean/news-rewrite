@@ -5,6 +5,8 @@
 //   GET  /                           the web version of the app (page.html),
 //                                    behind the WEB_PASSWORD secret; offers a
 //                                    feedback link when FEEDBACK_EMAIL is set
+//   GET  /v1/stats?days=7|30         per-publisher totals from the daily log
+//   POST /v1/views                   records that a story was opened
 //   GET  /icon.png                   the app icon, for that page
 //   POST /v1/sections/<ID>/refresh   the same, after refreshing the section
 //                                    now if it has not been checked lately
@@ -15,6 +17,7 @@
 import { SECTIONS, loadSection } from './feeds.js';
 import { readArticle, canRewrite } from './article.js';
 import { makeRewriter } from './rewrite.js';
+import { makeTally, saveTally, summarize } from './stats.js';
 import page from './page.html';
 import icon from './icon.png';
 
@@ -43,7 +46,7 @@ async function storyID(link) {
 }
 
 /** The section's current stories, carrying over what earlier runs worked out. */
-async function refresh(id, env) {
+async function refresh(id, env, tally) {
   const [fresh, saved] = await Promise.all([loadSection(id), env.NEWS.get(key(id), 'json')]);
   // A failed fetch of every feed must not wipe a good list.
   if (fresh.length === 0) return saved ? { doc: saved, before: JSON.stringify(saved.stories) } : null;
@@ -51,15 +54,15 @@ async function refresh(id, env) {
   const stories = await Promise.all(
     fresh.map(async (item) => {
       const old = known.get(item.link);
-      return old
-        ? { ...old, title: item.title, date: item.date ?? old.date }
-        : { id: await storyID(item.link), ...item, result: null, done: false, tries: 0 };
+      if (old) return { ...old, title: item.title, date: item.date ?? old.date };
+      tally.add(item.publisher, 'loaded');
+      return { id: await storyID(item.link), ...item, result: null, done: false, tries: 0 };
     }),
   );
   return { doc: { section: id, stories }, before: JSON.stringify(saved?.stories ?? null) };
 }
 
-async function process(story, rewrite, stats) {
+async function process(story, rewrite, stats, tally) {
   const page = await readArticle(story.link);
   stats.read++;
   if (page.refused) {
@@ -83,6 +86,7 @@ async function process(story, rewrite, stats) {
   try {
     const { headline, usage } = await rewrite(story.title, page.text);
     result.headline = headline;
+    if (headline) tally.add(story.publisher, headline === story.title ? 'kept' : 'rewritten');
     stats.rewritten++;
     stats.input += usage.input;
     stats.output += usage.output;
@@ -97,15 +101,16 @@ async function process(story, rewrite, stats) {
 async function run(env, ids) {
   const rewrite = env.ANTHROPIC_API_KEY ? makeRewriter(env.ANTHROPIC_API_KEY) : null;
   const stats = { read: 0, refused: 0, rewritten: 0, input: 0, output: 0 };
+  const tally = makeTally();
   let budget = ARTICLES_PER_RUN;
   for (const id of ids) {
-    const state = await refresh(id, env);
+    const state = await refresh(id, env, tally);
     if (!state) continue;
     const { doc, before } = state;
     const waiting = doc.stories.filter((story) => !story.done).slice(0, budget);
     budget -= waiting.length;
     for (let i = 0; i < waiting.length; i += PARALLEL) {
-      await Promise.all(waiting.slice(i, i + PARALLEL).map((story) => process(story, rewrite, stats)));
+      await Promise.all(waiting.slice(i, i + PARALLEL).map((story) => process(story, rewrite, stats, tally)));
     }
     // `checked` is the server's heartbeat: the app warns when it is old.
     const now = new Date().toISOString();
@@ -113,6 +118,7 @@ async function run(env, ids) {
     doc.checked = now;
     await env.NEWS.put(key(id), JSON.stringify(doc));
   }
+  await saveTally(env, tally);
   console.log(`${ids.join('+')}: ${JSON.stringify(stats)}`);
   return stats;
 }
@@ -184,7 +190,7 @@ export default {
     }
     // The app fetches its data from the workers.dev address. The web page,
     // and any other address the Worker is given, asks for the password.
-    const forApp = url.hostname.endsWith('.workers.dev') && url.pathname !== '/';
+    const forApp = url.hostname.endsWith('.workers.dev') && url.pathname.startsWith('/v1/sections/');
     if (!forApp) {
       const refusal = await refuse(request, env);
       if (refusal) return refusal;
@@ -202,6 +208,21 @@ export default {
             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: http:; connect-src 'self'; base-uri 'none'; form-action 'none'",
         },
       });
+    }
+    if (url.pathname === '/v1/stats' && request.method === 'GET') {
+      const days = { 7: 7, 30: 30 }[url.searchParams.get('days')] ?? null;
+      return Response.json(await summarize(env, days), { headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (url.pathname === '/v1/views' && request.method === 'POST') {
+      // The publisher comes from the server's own list, not from the request.
+      const view = await request.json().catch(() => null);
+      const doc = SECTIONS[view?.section] ? await env.NEWS.get(key(view.section), 'json') : null;
+      const story = doc?.stories.find((item) => item.id === view.id);
+      if (!story) return new Response('Unknown story', { status: 404 });
+      const tally = makeTally();
+      tally.add(story.publisher, 'viewed');
+      await saveTally(env, tally);
+      return new Response(null, { status: 204 });
     }
     const match = url.pathname.match(/^\/v1\/sections\/([A-Z]+)(\/refresh)?$/);
     if (!match || !SECTIONS[match[1]]) return new Response('Not found', { status: 404 });
