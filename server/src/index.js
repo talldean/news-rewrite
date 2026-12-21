@@ -50,8 +50,28 @@ async function storyID(link) {
 }
 
 /** The section's current stories, carrying over what earlier runs worked out. */
+/**
+ * Finished stories in the other sections, by link. A story listed in two
+ * sections is read and rewritten once, and reads the same in both.
+ */
+async function finishedElsewhere(id, env) {
+  const others = Object.keys(SECTIONS).filter((other) => other !== id);
+  const docs = await Promise.all(others.map((other) => env.NEWS.get(key(other), 'json')));
+  const finished = new Map();
+  for (const doc of docs) {
+    for (const story of doc?.stories ?? []) {
+      if (story.done && story.result && !finished.has(story.link)) finished.set(story.link, story);
+    }
+  }
+  return finished;
+}
+
 async function refresh(id, env, tally) {
-  const [fresh, saved] = await Promise.all([loadSection(id), env.NEWS.get(key(id), 'json')]);
+  const [fresh, saved, elsewhere] = await Promise.all([
+    loadSection(id),
+    env.NEWS.get(key(id), 'json'),
+    finishedElsewhere(id, env),
+  ]);
   // A failed fetch of every feed must not wipe a good list.
   if (fresh.length === 0) return saved ? { doc: saved, before: JSON.stringify(saved.stories) } : null;
   const known = new Map((saved?.stories ?? []).map((story) => [story.link, story]));
@@ -60,6 +80,8 @@ async function refresh(id, env, tally) {
       const old = known.get(item.link);
       if (old) return { ...old, title: item.title, date: item.date ?? old.date };
       tally.add(item.publisher, 'loaded');
+      const twin = elsewhere.get(item.link);
+      if (twin) return { id: twin.id, ...item, result: twin.result, done: true, tries: 0 };
       return { id: await storyID(item.link), ...item, result: null, done: false, tries: 0 };
     }),
   );

@@ -25,6 +25,8 @@ struct StoryListView: View {
         } label: {
             StoryRow(story: story, result: store.result(for: story),
                      isBeingRead: store.isBusy(story), showsThumbnail: showThumbnails)
+                // Headlines from an earlier visit step back, so new ones stand out.
+                .opacity(SeenReporter.shared.wasSeenEarlier(story) ? 0.5 : 1)
         }
         .buttonStyle(.plain)
         // Tell the store which stories are on screen, so it reads those first.

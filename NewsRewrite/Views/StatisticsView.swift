@@ -42,6 +42,7 @@ struct StatisticsView: View {
                 counted("Stories opened",
                         about: "How many stories from each publisher were opened, here or on the web page.",
                         rows: statistics.publishers, by: \.viewed)
+                openRate(statistics.publishers)
                 rewritten(statistics.publishers)
             } else if failed {
                 Label("Couldn't load statistics. Pull down to try again.",
@@ -110,6 +111,25 @@ struct StatisticsView: View {
         }
     }
 
+    /// Publishers ranked by the share of seen headlines that were opened.
+    @ViewBuilder
+    private func openRate(_ rows: [Statistics.Publisher]) -> some View {
+        let ranked = rows.filter { $0.seen > 0 }
+            .sorted { ($0.openedShare, $0.seen) > ($1.openedShare, $1.seen) }
+        Section {
+            if ranked.isEmpty { Text("Nothing logged yet.").foregroundStyle(.secondary) }
+            ForEach(ranked) { row in
+                BarRow(name: row.publisher,
+                       value: "\(row.viewed) of \(row.seen) · \(Int((row.openedShare * 100).rounded()))%",
+                       share: row.openedShare)
+            }
+        } header: {
+            Text("Open rate")
+        } footer: {
+            Text("Of the headlines seen from each publisher, the share that were opened. Most opened at the top.")
+        }
+    }
+
     /// Publishers ranked by the share of judged headlines that were rewritten.
     @ViewBuilder
     private func rewritten(_ rows: [Statistics.Publisher]) -> some View {
@@ -163,6 +183,9 @@ struct Statistics: Decodable {
         /// Headlines the model judged, whichever way it decided.
         var judged: Int { rewritten + kept }
         var rewrittenShare: Double { judged == 0 ? 0 : Double(rewritten) / Double(judged) }
+        /// An opened story counts every time and a seen headline once a
+        /// device, so the share is capped at all of them.
+        var openedShare: Double { seen == 0 ? 0 : min(Double(viewed) / Double(seen), 1) }
     }
 
     /// The first day with any log, as the server writes it (a UTC date).

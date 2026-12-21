@@ -50,6 +50,9 @@
     border-bottom: 1px solid var(--line); color: inherit; text-decoration: none;
   }
   .story:hover .headline { text-decoration: underline; }
+  /* Seen on an earlier visit. */
+  .story.old { opacity: 0.5; }
+  .story.old:hover { opacity: 0.8; }
   .words { flex: 1; min-width: 0; }
   .headline { font-size: 17px; font-weight: 600; }
   .headline.unread { color: var(--dim); }
@@ -202,7 +205,13 @@ function ago(date) {
 // per browser, in batches so a long scroll is a few requests and not hundreds.
 const SEEN_KEY = 'seenHeadlines';
 const SEEN_LIMIT = 3000;
-const seen = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]'));
+/** A headline first seen longer ago than this is drawn dimmed. */
+const OLD_AFTER_MS = 30 * 60 * 1000;
+/** When each headline first came on screen in this browser, oldest first. */
+const seen = new Map(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')
+  // Earlier versions stored the IDs alone.
+  .map((entry) => (Array.isArray(entry) ? entry : [entry, Date.now()])));
+const isOld = (id) => Date.now() - (seen.get(id) ?? Infinity) > OLD_AFTER_MS;
 /** Story IDs waiting to be sent, by section. */
 const unsent = new Map();
 let sendTimer = null;
@@ -229,7 +238,7 @@ const onScreen = new IntersectionObserver((entries) => {
     onScreen.unobserve(entry.target);
     const id = entry.target.dataset.id;
     if (document.hidden || seen.has(id)) continue;
-    seen.add(id);
+    seen.set(id, Date.now());
     if (!unsent.has(state.section)) unsent.set(state.section, []);
     unsent.get(state.section).push(id);
     sendTimer ??= setTimeout(sendSeen, 4000);
@@ -263,6 +272,7 @@ function row(story) {
   link.addEventListener('click', opened);
   link.addEventListener('auxclick', opened);
   link.dataset.id = story.id;
+  if (isOld(story.id)) link.classList.add('old');
   if (!seen.has(story.id)) onScreen.observe(link);
 
   const words = el('div', 'words');
@@ -436,6 +446,15 @@ function renderStats(stats) {
     ['Publisher', 'Seen', ''], counted('seen')));
   list.append(...table('Stories opened', 'How many stories from each publisher were opened, here or in the app.',
     ['Publisher', 'Opened', ''], counted('viewed')));
+  // An opened story counts every time; a seen headline counts once a device.
+  const rated = stats.publishers
+    .filter((row) => row.seen > 0)
+    .map((row) => ({ ...row, rate: Math.min(row.viewed / row.seen, 1) }))
+    .sort((a, b) => b.rate - a.rate || b.seen - a.seen);
+  list.append(...table('Open rate',
+    'Of the headlines seen from each publisher, the share that were opened. Most opened at the top.',
+    ['Publisher', 'Opened', 'Seen', 'Share', ''],
+    rated.map((row) => [row.publisher, row.viewed, row.seen, `${Math.round(row.rate * 100)}%`, { share: row.rate }])));
   const judged = stats.publishers
     .map((row) => ({ ...row, judged: row.rewritten + row.kept }))
     .filter((row) => row.judged > 0)
