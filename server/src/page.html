@@ -66,8 +66,11 @@
   .badge.why { cursor: help; text-decoration: underline dotted; }
   .explain { font-size: 12px; color: var(--dim); margin-top: 4px; }
   /* Other publishers' reports of the story in the row above. */
-  .story.grouped { border-bottom: 0; padding-bottom: 6px; }
-  .also { font-size: 12px; color: var(--dim); padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  /* A grouped row is not itself a link: its words and its picture each are. */
+  .story a.main { display: block; color: inherit; text-decoration: none; }
+  .story a.picture { display: flex; }
+  .story a.main:hover .headline { text-decoration: underline; }
+  .also { font-size: 12px; color: var(--dim); margin-top: 6px; }
   .also a { color: inherit; text-decoration: underline; margin-left: 6px; }
   .also a:hover { color: var(--text); }
   #subscriptionsButton {
@@ -461,7 +464,9 @@ function row(story, also = []) {
     link.append(result && image.src ? image : tile);
   }
   if (!also.length) return link;
-  link.classList.add('grouped');
+  // The other publishers sit under the words, beside the picture, so the row
+  // is no taller than one without them. A link cannot hold links, so the row
+  // becomes a plain box around the story's link.
   const others = el('div', 'also', 'Also:');
   for (const other of also) {
     const name = storyLink(other, null);
@@ -469,9 +474,20 @@ function row(story, also = []) {
     name.title = other.result?.headline || other.title;
     others.append(name);
   }
-  const both = document.createDocumentFragment();
-  both.append(link, others);
-  return both;
+  const box = el('div', link.classList.contains('old') ? 'story old' : 'story');
+  const column = el('div', 'words');
+  const thumb = link.querySelector(':scope > .thumb');
+  link.className = 'main';
+  column.append(link, others);
+  box.append(column);
+  if (thumb) {
+    const picture = storyLink(story, 'picture');
+    picture.tabIndex = -1;
+    picture.setAttribute('aria-hidden', 'true');
+    picture.append(thumb);
+    box.append(picture);
+  }
+  return box;
 }
 
 function render() {
