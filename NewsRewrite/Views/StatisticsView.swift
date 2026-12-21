@@ -44,6 +44,11 @@ struct StatisticsView: View {
                         rows: statistics.publishers, by: \.viewed)
                 openRate(statistics.publishers)
                 rewritten(statistics.publishers)
+                Section {
+                } footer: {
+                    Text(versions(server: statistics.version))
+                        .frame(maxWidth: .infinity)
+                }
             } else if failed {
                 Label("Couldn't load statistics. Pull down to try again.",
                       systemImage: "exclamationmark.triangle")
@@ -78,6 +83,13 @@ struct StatisticsView: View {
             // Keep showing the last numbers if there are any.
             failed = statistics == nil
         }
+    }
+
+    /// The app's version and build, with the server's build when it sends one.
+    private func versions(server: String?) -> String {
+        var text = "App version \(AppVersion.text)"
+        if let server, !server.isEmpty { text += " · Server version \(server)" }
+        return text
     }
 
     private func summary(of statistics: Statistics) -> String {
@@ -169,6 +181,17 @@ private struct BarRow: View {
     }
 }
 
+/// The app's version and build number, for example "0.1 (24)". The build
+/// number is set by `scripts/build-device.sh`; a build from Xcode has 1.
+enum AppVersion {
+    static let text: String = {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (\(build))"
+    }()
+}
+
 /// The server's totals per publisher.
 struct Statistics: Decodable {
     struct Publisher: Decodable, Identifiable {
@@ -192,6 +215,8 @@ struct Statistics: Decodable {
     let since: String?
     let days: Int
     let lastRun: Date?
+    /// The server's build number; absent from servers that were given none.
+    let version: String?
     let publishers: [Publisher]
 
     static func fetch(from server: URL, days: Int?) async throws -> Statistics {

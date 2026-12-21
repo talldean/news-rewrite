@@ -8,6 +8,8 @@
 <meta name="color-scheme" content="light dark">
 <!-- Filled in by the server; empty when no feedback address is set. -->
 <meta name="feedback" content="%FEEDBACK_EMAIL%">
+<!-- The build number, filled in by the server; empty when it was given none. -->
+<meta name="version" content="%VERSION%">
 <title>News Rewrite</title>
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
@@ -76,6 +78,7 @@
   .ranges button[aria-pressed="true"] { color: var(--text); border-color: var(--tint); }
   .ranges span { font-size: 12px; color: var(--dim); margin-left: 6px; }
   h2 { font-size: 17px; margin: 28px 0 2px; }
+  .version { font-size: 12px; color: var(--dim); margin: 24px 0 0; text-align: center; }
   .about { font-size: 12px; color: var(--dim); margin: 0 0 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th { font-size: 12px; font-weight: 500; color: var(--dim); text-align: right; padding: 4px 0 4px 12px; }
@@ -160,9 +163,13 @@ const state = {
 };
 
 // Only servers that were given a feedback address offer the link.
+const version = document.querySelector('meta[name="version"]').content;
 const feedbackAddress = document.querySelector('meta[name="feedback"]').content;
 if (/^[^@\s]+@[^@\s]+$/.test(feedbackAddress)) {
-  $('feedback').href = `mailto:${feedbackAddress}?subject=${encodeURIComponent('News Rewrite feedback')}`;
+  // The version goes under the message, so a report can be matched to a build.
+  const signature = /^\d+$/.test(version) ? `\n\n\nNews Rewrite web, version ${version}` : '';
+  $('feedback').href = `mailto:${feedbackAddress}?subject=${encodeURIComponent('News Rewrite feedback')}`
+    + `&body=${encodeURIComponent(signature)}`;
   $('feedback').hidden = false;
 }
 
@@ -460,10 +467,12 @@ function renderStats(stats) {
     .filter((row) => row.judged > 0)
     .map((row) => ({ ...row, rate: row.rewritten / row.judged }))
     .sort((a, b) => b.rate - a.rate || b.judged - a.judged);
-  list.append(...table('Headlines rewritten',
+  const rewrittenTable = table('Headlines rewritten',
     'Of the headlines AI judged, the share it rewrote. Most rewritten at the top, least at the bottom.',
     ['Publisher', 'Rewritten', 'Kept', 'Share', ''],
-    judged.map((row) => [row.publisher, row.rewritten, row.kept, `${Math.round(row.rate * 100)}%`, { share: row.rate }])));
+    judged.map((row) => [row.publisher, row.rewritten, row.kept, `${Math.round(row.rate * 100)}%`, { share: row.rate }]));
+  list.append(...rewrittenTable);
+  if (/^\d+$/.test(version)) list.append(el('p', 'version', `Version ${version}`));
 }
 
 async function loadStats() {

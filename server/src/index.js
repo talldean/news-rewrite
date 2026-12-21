@@ -44,6 +44,9 @@ const MAX_REPORT_LENGTH = 4000;
 
 const key = (id) => `section:${id}`;
 
+/** The build number deploy.sh gave this deployment; empty when it gave none. */
+const version = (env) => (/^\d{1,9}$/.test(env.VERSION ?? '') ? env.VERSION : '');
+
 async function storyID(link) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(link));
   return [...new Uint8Array(bytes).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -231,7 +234,7 @@ export default {
     if (url.pathname === '/' && request.method === 'GET') {
       // Only a plain address is put into the page; anything else leaves it out.
       const feedback = /^[\w.+-]+@[\w.-]+$/.test(env.FEEDBACK_EMAIL ?? '') ? env.FEEDBACK_EMAIL : '';
-      return new Response(page.replace('%FEEDBACK_EMAIL%', feedback), {
+      return new Response(page.replace('%FEEDBACK_EMAIL%', feedback).replace('%VERSION%', version(env)), {
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
@@ -244,7 +247,9 @@ export default {
     }
     if (url.pathname === '/v1/stats' && request.method === 'GET') {
       const days = { 7: 7, 30: 30 }[url.searchParams.get('days')] ?? null;
-      return Response.json(await summarize(env, days), { headers: { 'Cache-Control': 'no-store' } });
+      return Response.json({ ...(await summarize(env, days)), version: version(env) }, {
+        headers: { 'Cache-Control': 'no-store' },
+      });
     }
     if (['/v1/views', '/v1/seen'].includes(url.pathname) && request.method === 'POST') {
       // `views` takes { section, id } for an opened story; `seen` takes

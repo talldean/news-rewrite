@@ -25,10 +25,7 @@ struct FeedbackView: View {
 
     /// The app and system versions, so a report can be matched to a build.
     private var versionLine: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "News Rewrite \(version) (\(build)), \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
+        "News Rewrite \(AppVersion.text), \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
     }
 
     private var mailURL: URL? {

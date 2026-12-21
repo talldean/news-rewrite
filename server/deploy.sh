@@ -16,6 +16,8 @@ if [ -f "$notes/Private.xcconfig" ]; then
     set -- "$@" --var "FEEDBACK_EMAIL:$email"
   fi
 fi
+# The build number, shown on the Statistics tab and added to feedback.
+set -- "$@" --var "VERSION:$(sh ../scripts/build-number.sh)"
 # Wrangler reads bindings only from its config file, so the private one is
 # added to a copy of the config, which is not committed.
 if [ -s "$notes/federated-credentials.toml" ]; then
