@@ -60,6 +60,8 @@ struct StatisticsView: View {
                 }
             }
         }
+        // The list style that lets a section fold from its heading.
+        .listStyle(.sidebar)
         .navigationTitle("Statistics")
         .task(id: range) { await load() }
         .refreshable { await load() }
@@ -110,16 +112,12 @@ struct StatisticsView: View {
         let ranked = rows.filter { $0[keyPath: count] > 0 }
             .sorted { $0[keyPath: count] > $1[keyPath: count] }
         let most = Double(ranked.first?[keyPath: count] ?? 1)
-        Section {
+        FoldingSection(title, about: about) {
             if ranked.isEmpty { Text("Nothing logged yet.").foregroundStyle(.secondary) }
             ForEach(ranked) { row in
                 BarRow(name: row.publisher, value: "\(row[keyPath: count])",
                        share: Double(row[keyPath: count]) / most)
             }
-        } header: {
-            Text(title)
-        } footer: {
-            Text(about)
         }
     }
 
@@ -128,17 +126,14 @@ struct StatisticsView: View {
     private func openRate(_ rows: [Statistics.Publisher]) -> some View {
         let ranked = rows.filter { $0.seen > 0 }
             .sorted { ($0.openedShare, $0.seen) > ($1.openedShare, $1.seen) }
-        Section {
+        FoldingSection("Open rate",
+                       about: "Of the headlines seen from each publisher, the share that were opened. Most opened at the top.") {
             if ranked.isEmpty { Text("Nothing logged yet.").foregroundStyle(.secondary) }
             ForEach(ranked) { row in
                 BarRow(name: row.publisher,
                        value: "\(row.viewed) of \(row.seen) · \(Int((row.openedShare * 100).rounded()))%",
                        share: row.openedShare)
             }
-        } header: {
-            Text("Open rate")
-        } footer: {
-            Text("Of the headlines seen from each publisher, the share that were opened. Most opened at the top.")
         }
     }
 
@@ -147,17 +142,42 @@ struct StatisticsView: View {
     private func rewritten(_ rows: [Statistics.Publisher]) -> some View {
         let ranked = rows.filter { $0.judged > 0 }
             .sorted { ($0.rewrittenShare, $0.judged) > ($1.rewrittenShare, $1.judged) }
-        Section {
+        FoldingSection("Headlines rewritten",
+                       about: "Of the headlines AI judged, the share it rewrote. Most rewritten at the top, least at the bottom.") {
             if ranked.isEmpty { Text("Nothing logged yet.").foregroundStyle(.secondary) }
             ForEach(ranked) { row in
                 BarRow(name: row.publisher,
                        value: "\(row.rewritten) of \(row.judged) · \(Int((row.rewrittenShare * 100).rounded()))%",
                        share: row.rewrittenShare)
             }
+        }
+    }
+}
+
+/// A section that folds away when its heading is tapped. Whether it is
+/// open is remembered, by title, between visits.
+private struct FoldingSection<Content: View>: View {
+    private let title: String
+    private let about: String
+    private let content: Content
+    @AppStorage private var isExpanded: Bool
+
+    init(_ title: String, about: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.about = about
+        self.content = content()
+        _isExpanded = AppStorage(wrappedValue: true, "statistics.open.\(title)")
+    }
+
+    var body: some View {
+        Section(isExpanded: $isExpanded) {
+            // A folding section has no footer, so the explanation leads.
+            Text(about)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            content
         } header: {
-            Text("Headlines rewritten")
-        } footer: {
-            Text("Of the headlines AI judged, the share it rewrote. Most rewritten at the top, least at the bottom.")
+            Text(title)
         }
     }
 }
