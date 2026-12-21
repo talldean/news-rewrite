@@ -16,6 +16,8 @@ struct ContentView: View {
     /// button opens it.
     @State private var columns = NavigationSplitViewVisibility.detailOnly
     @State private var showingFeedback = false
+    /// The window's width class: compact on iPhone, regular on a full-width iPad.
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $preferredColumn) {
@@ -29,21 +31,26 @@ struct ContentView: View {
                     Label("Statistics", systemImage: "chart.bar")
                         .tag(Screen.statistics)
                 }
+                // On iPhone the list can fill the screen, so the feedback button
+                // and note follow the last row instead of floating over it.
+                if sizeClass != .regular {
+                    Section {
+                        footer
+                            .frame(maxWidth: .infinity)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .selectionDisabled()
+                    }
+                }
             }
             .navigationTitle("News Rewrite")
             .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 10) {
-                    // Only builds that were given a feedback address offer the form.
-                    if FeedbackView.address != nil {
-                        Button("Give feedback", systemImage: "envelope") {
-                            showingFeedback = true
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    AboutNote()
+                // On iPad the sidebar has room, so they stay at the bottom.
+                if sizeClass == .regular {
+                    footer
+                        .padding(.horizontal)
+                        .padding(.bottom, 8)
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 8)
             }
         } detail: {
             switch selection {
@@ -58,6 +65,19 @@ struct ContentView: View {
             if let address = FeedbackView.address {
                 FeedbackView(address: address)
             }
+        }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 10) {
+            // Only builds that were given a feedback address offer the form.
+            if FeedbackView.address != nil {
+                Button("Give feedback", systemImage: "envelope") {
+                    showingFeedback = true
+                }
+                .buttonStyle(.bordered)
+            }
+            AboutNote()
         }
     }
 }
@@ -76,6 +96,8 @@ private struct AboutNote: View {
                 """)
             .foregroundStyle(.secondary)
             Button("Privacy policy") { showingPrivacy = true }
+                // Inside a list row a plain button would take the whole row's taps.
+                .buttonStyle(.borderless)
         }
         .font(.caption2)
         .multilineTextAlignment(.center)
