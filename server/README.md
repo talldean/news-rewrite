@@ -70,6 +70,16 @@ Without a Claude key the run still reads articles and flags paywalls, but
 leaves headlines alone. To rewrite locally, create `.dev.vars` (gitignored)
 containing `ANTHROPIC_API_KEY=...`.
 
+## Tests
+
+```bash
+npm test
+```
+
+Runs the tests in `test/`: the feed parser (`feeds.js`) and the paywall rules
+(`article.js`). They need no network and no Cloudflare account. The paywall
+tests mirror the app's `PaywallDetectorTests.swift`; change the two together.
+
 ## Deploy
 
 1. Sign in: `npx wrangler login`

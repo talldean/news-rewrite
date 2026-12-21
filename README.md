@@ -44,6 +44,10 @@ Reading and rewriting on the phone takes several seconds a story. The Cloudflare
 
 Open `NewsRewrite.xcodeproj` in Xcode, choose an iPhone or iPad simulator, and press Run. To run on your own device, select the NewsRewrite target, open Signing & Capabilities, and choose your team.
 
+## Tests
+
+Press Command-U in Xcode to run the unit tests in `NewsRewriteTests/`. They cover the feed parser, the paywall rules, and the check that an article matches its headline. The server has its own tests of the same rules: `npm test` in `server/`.
+
 ## Layout
 
 | Path | What it is |
