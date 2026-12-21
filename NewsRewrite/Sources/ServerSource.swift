@@ -120,7 +120,7 @@ struct ServerSource: NewsSource {
     }
 }
 
-private extension JSONDecoder.DateDecodingStrategy {
+extension JSONDecoder.DateDecodingStrategy {
     /// JavaScript's `toISOString()` form, for example `2026-12-16T14:35:21.426Z`.
     static let iso8601WithFractionalSeconds = custom { decoder in
         let text = try decoder.singleValueContainer().decode(String.self)

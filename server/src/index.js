@@ -190,7 +190,9 @@ export default {
     }
     // The app fetches its data from the workers.dev address. The web page,
     // and any other address the Worker is given, asks for the password.
-    const forApp = url.hostname.endsWith('.workers.dev') && url.pathname.startsWith('/v1/sections/');
+    // The app has no password: on workers.dev it may read sections and statistics.
+    const forApp = url.hostname.endsWith('.workers.dev')
+      && (url.pathname.startsWith('/v1/sections/') || (url.pathname === '/v1/stats' && request.method === 'GET'));
     if (!forApp) {
       const refusal = await refuse(request, env);
       if (refusal) return refusal;

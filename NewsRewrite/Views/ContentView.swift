@@ -4,7 +4,13 @@ import SwiftUI
 /// into one stack that opens on the stories.
 struct ContentView: View {
     @Environment(NewsStore.self) private var store
-    @State private var selection: NewsSection? = .top
+    /// What the right-hand side shows: a section's stories or the statistics.
+    private enum Screen: Hashable {
+        case section(NewsSection)
+        case statistics
+    }
+
+    @State private var selection: Screen? = .section(.top)
     @State private var preferredColumn = NavigationSplitViewColumn.detail
     /// On iPad the section list starts closed, as on iPhone; the toolbar
     /// button opens it.
@@ -13,9 +19,16 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $preferredColumn) {
-            List(store.sections, selection: $selection) { section in
-                Label(section.name, systemImage: section.symbol)
-                    .tag(section)
+            List(selection: $selection) {
+                ForEach(store.sections) { section in
+                    Label(section.name, systemImage: section.symbol)
+                        .tag(Screen.section(section))
+                }
+                // The server keeps the log, so there is nothing to show without one.
+                if ServerSource.configuredURL != nil {
+                    Label("Statistics", systemImage: "chart.bar")
+                        .tag(Screen.statistics)
+                }
             }
             .navigationTitle("News Rewrite")
             .safeAreaInset(edge: .bottom) {
@@ -33,7 +46,11 @@ struct ContentView: View {
                 .padding(.bottom, 8)
             }
         } detail: {
-            StoryListView(section: selection ?? .top)
+            switch selection {
+            case .statistics: StatisticsView()
+            case .section(let section): StoryListView(section: section)
+            case nil: StoryListView(section: .top)
+            }
         }
         // Picking a section closes the list again, back to the stories.
         .onChange(of: selection) { columns = .detailOnly }
