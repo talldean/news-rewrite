@@ -63,9 +63,12 @@ struct StoryListView: View {
         if entry.also.isEmpty {
             row(for: entry.story)
         } else {
-            VStack(alignment: .leading, spacing: 2) {
-                row(for: entry.story)
-                // The other publishers, as a menu: there can be many.
+            // The other publishers sit under the words, beside the picture, so
+            // the row is no taller than one without them.
+            HStack(alignment: .top, spacing: 12) {
+              VStack(alignment: .leading, spacing: 0) {
+                row(for: entry.story, showsThumbnail: false)
+                // As a menu: there can be many.
                 Menu {
                     ForEach(entry.also) { other in
                         Button(other.publisher) { open(other) }
@@ -79,16 +82,27 @@ struct StoryListView: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityHint("Opens the same story from another publisher")
+              }
+              if showThumbnails {
+                  Button {
+                      open(entry.story)
+                  } label: {
+                      Thumbnail(url: store.result(for: entry.story)?.imageURL)
+                          .opacity(SeenReporter.shared.wasSeenEarlier(entry.story) ? 0.5 : 1)
+                  }
+                  .buttonStyle(.plain)
+                  .padding(.vertical, 4)
+              }
             }
         }
     }
 
-    private func row(for story: Story) -> some View {
+    private func row(for story: Story, showsThumbnail: Bool? = nil) -> some View {
         Button {
             open(story)
         } label: {
             StoryRow(story: story, result: store.result(for: story), isSubscribed: store.isSubscribed(story),
-                     isBeingRead: store.isBusy(story), showsThumbnail: showThumbnails)
+                     isBeingRead: store.isBusy(story), showsThumbnail: showsThumbnail ?? showThumbnails)
                 // Headlines from an earlier visit step back, so new ones stand out.
                 .opacity(SeenReporter.shared.wasSeenEarlier(story) ? 0.5 : 1)
         }
