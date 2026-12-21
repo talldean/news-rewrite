@@ -201,14 +201,14 @@ private struct BarRow: View {
     }
 }
 
-/// The app's version and build number, for example "0.1 (24)". The build
+/// The app's version and build number, for example "0.1.25". The build
 /// number is set by `scripts/build-device.sh`; a build from Xcode has 1.
 enum AppVersion {
     static let text: String = {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(version) (\(build))"
+        return "\(version).\(build)"
     }()
 }
 
@@ -235,7 +235,7 @@ struct Statistics: Decodable {
     let since: String?
     let days: Int
     let lastRun: Date?
-    /// The server's build number; absent from servers that were given none.
+    /// The server's version; absent from servers that were given none.
     let version: String?
     let publishers: [Publisher]
 

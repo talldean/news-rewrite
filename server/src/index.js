@@ -44,8 +44,8 @@ const MAX_REPORT_LENGTH = 4000;
 
 const key = (id) => `section:${id}`;
 
-/** The build number deploy.sh gave this deployment; empty when it gave none. */
-const version = (env) => (/^\d{1,9}$/.test(env.VERSION ?? '') ? env.VERSION : '');
+/** The version (for example 0.1.25) deploy.sh gave this deployment; empty when it gave none. */
+const version = (env) => (/^\d+(\.\d+){0,3}$/.test(env.VERSION ?? '') ? env.VERSION : '');
 
 async function storyID(link) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(link));

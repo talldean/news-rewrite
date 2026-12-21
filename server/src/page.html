@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="light dark">
 <!-- Filled in by the server; empty when no feedback address is set. -->
 <meta name="feedback" content="%FEEDBACK_EMAIL%">
-<!-- The build number, filled in by the server; empty when it was given none. -->
+<!-- The version, filled in by the server; empty when it was given none. -->
 <meta name="version" content="%VERSION%">
 <title>News Rewrite</title>
 <link rel="icon" type="image/png" href="/icon.png">
@@ -167,7 +167,7 @@ const version = document.querySelector('meta[name="version"]').content;
 const feedbackAddress = document.querySelector('meta[name="feedback"]').content;
 if (/^[^@\s]+@[^@\s]+$/.test(feedbackAddress)) {
   // The version goes under the message, so a report can be matched to a build.
-  const signature = /^\d+$/.test(version) ? `\n\n\nNews Rewrite web, version ${version}` : '';
+  const signature = /^[\d.]+$/.test(version) ? `\n\n\nNews Rewrite web, version ${version}` : '';
   $('feedback').href = `mailto:${feedbackAddress}?subject=${encodeURIComponent('News Rewrite feedback')}`
     + `&body=${encodeURIComponent(signature)}`;
   $('feedback').hidden = false;
@@ -472,7 +472,7 @@ function renderStats(stats) {
     ['Publisher', 'Rewritten', 'Kept', 'Share', ''],
     judged.map((row) => [row.publisher, row.rewritten, row.kept, `${Math.round(row.rate * 100)}%`, { share: row.rate }]));
   list.append(...rewrittenTable);
-  if (/^\d+$/.test(version)) list.append(el('p', 'version', `Version ${version}`));
+  if (/^[\d.]+$/.test(version)) list.append(el('p', 'version', `Version ${version}`));
 }
 
 async function loadStats() {
