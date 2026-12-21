@@ -16,6 +16,9 @@ The app fetches `GET /v1/sections/<ID>` (`TOP`, `WORLD`, `NATION`, `BUSINESS`,
 
 `GET /` serves a web version of the app (`src/page.html`): one page with no
 build step that reads the same addresses. It asks search engines not to index it.
+"My subscriptions" in its header marks publishers the reader pays for, so their
+stories are not hidden as paywalled. That list stays in the browser; the server
+never receives it and reads every article as an anonymous reader.
 
 Its last tab, Statistics, shows per-publisher totals from a daily log the
 Worker keeps in KV (`src/stats.js`): stories loaded, headlines rewritten or

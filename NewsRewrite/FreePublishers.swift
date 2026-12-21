@@ -1,7 +1,7 @@
 import Foundation
 
 /// Publishers known to have no paywall. Their stories are never flagged
-/// "Paywall" or "Paywall?", whatever the page's signals suggested.
+/// "Paywall" or "May be paywalled", whatever the page's signals suggested.
 ///
 /// The paywall check is a guess from what a page contains, and some free
 /// sites trip it. Add a publisher here when it does. An entry matches the
@@ -10,6 +10,7 @@ enum FreePublishers {
     static let domains: Set<String> = [
         "abcnews.go.com", "abcnews.com",
         "aljazeera.com",
+        "npr.org",
     ]
 
     static func includes(host: String) -> Bool {

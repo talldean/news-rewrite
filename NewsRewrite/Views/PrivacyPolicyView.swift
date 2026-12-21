@@ -22,7 +22,7 @@ struct PrivacyPolicyView: View {
             "Like any app that uses the internet, it contacts other companies' servers to fetch news, and those servers see your device's internet address (IP address).",
         ]),
         Part(title: "What stays on your device", paragraphs: [
-            "Your settings (thumbnails on or off, hide paywalled stories), and a list of the headlines already counted, so each counts once.",
+            "Your settings (thumbnails on or off, hide paywalled stories, the publishers you mark as subscriptions), and a list of the headlines already counted, so each counts once. Your subscriptions are never sent to the server; you sign in to a publisher on its own page.",
             "A cache of headlines the app has already worked out, so they load faster next time.",
             "Headline rewriting by Apple's on-device model, when it is used. The article text is not sent anywhere for this.",
             "None of this is sent to the developer. Deleting the app removes it.",

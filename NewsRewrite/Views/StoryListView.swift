@@ -5,6 +5,7 @@ struct StoryListView: View {
     let section: NewsSection
     @State private var openURL: OpenURL?
     @State private var showingOptions = false
+    @State private var showingSubscriptions = false
     /// Set by tapping the "hidden" line. Lasts until the reader leaves the
     /// section; the Hide paywalled setting itself is not changed.
     @State private var showingHidden = false
@@ -23,7 +24,7 @@ struct StoryListView: View {
             openURL = OpenURL(url: store.result(for: story)?.articleURL ?? story.link)
             ServerSource.reportOpened(story, in: section)
         } label: {
-            StoryRow(story: story, result: store.result(for: story),
+            StoryRow(story: story, result: store.result(for: story), isSubscribed: store.isSubscribed(story),
                      isBeingRead: store.isBusy(story), showsThumbnail: showThumbnails)
                 // Headlines from an earlier visit step back, so new ones stand out.
                 .opacity(SeenReporter.shared.wasSeenEarlier(story) ? 0.5 : 1)
@@ -39,12 +40,12 @@ struct StoryListView: View {
 
     var body: some View {
         let all = store.stories[section.id] ?? []
-        let free = all.filter { store.result(for: $0)?.paywall != .paywalled }
+        let free = all.filter { !store.isLocked($0) }
         let paywalledCount = hidePaywalled ? all.count - free.count : 0
         let stories = hidePaywalled ? free : all
         // Shown below the rest once the reader taps the "hidden" line.
         let paywalled = hidePaywalled && showingHidden
-            ? all.filter { store.result(for: $0)?.paywall == .paywalled } : []
+            ? all.filter { store.isLocked($0) } : []
         let hiddenCount = all.count - stories.count
         let isLoading = store.loadingSections.contains(section.id)
         List {
@@ -108,10 +109,27 @@ struct StoryListView: View {
                     VStack(spacing: 16) {
                         Toggle("Thumbnails", isOn: $showThumbnails)
                         Toggle("Hide paywalled", isOn: $hidePaywalled)
+                        Button {
+                            showingSubscriptions = true
+                        } label: {
+                            HStack {
+                                Text("My subscriptions")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .foregroundStyle(.primary)
                     }
                     .padding(20)
                     .frame(width: 260)
                     .presentationCompactAdaptation(.popover)
+                    // Opened over the options, which are still there on return.
+                    .sheet(isPresented: $showingSubscriptions) {
+                        SubscriptionsView()
+                            .environment(store)
+                    }
                 }
             }
         }
@@ -137,6 +155,7 @@ struct StoryListView: View {
 struct StoryRow: View {
     let story: Story
     let result: StoryResult?
+    let isSubscribed: Bool
     let isBeingRead: Bool
     let showsThumbnail: Bool
 
@@ -191,7 +210,10 @@ struct StoryRow: View {
                             .accessibilityLabel("Reading article")
                     }
                     Spacer(minLength: 0)
-                    PaywallBadge(result: result)
+                    PaywallBadge(result: result, isSubscribed: isSubscribed)
+                        // The mark keeps its one line; the publisher's name gives way.
+                        .lineLimit(1)
+                        .fixedSize()
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -233,18 +255,47 @@ struct Thumbnail: View {
 
 struct PaywallBadge: View {
     let result: StoryResult?
+    let isSubscribed: Bool
+    @State private var showingWhy = false
+
+    /// An icon and its words on one line, read out as one element.
+    private func mark(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: systemImage)
+            Text(title)
+        }
+        .accessibilityElement(children: .combine)
+    }
 
     var body: some View {
         switch result {
         case let result? where !result.wasRead:
             Label("Couldn't read", systemImage: "exclamationmark.circle")
+        case let result? where result.paywall != .free && isSubscribed:
+            mark("Subscribed", systemImage: "person.crop.circle.badge.checkmark")
         case let result? where result.paywall == .paywalled:
             // Icon only; the title stays for VoiceOver.
             Label("Paywall", systemImage: "lock.fill")
                 .labelStyle(.iconOnly)
                 .foregroundStyle(.orange)
         case let result? where result.paywall == .unsure:
-            Label("Paywall?", systemImage: "lock.open")
+            // Its own tap, so asking why does not open the story.
+            mark("May be paywalled", systemImage: "lock.open")
+                .contentShape(Rectangle())
+                .onTapGesture { showingWhy = true }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Explains why")
+                .popover(isPresented: $showingWhy) {
+                    Text("The article was short, or the page mentioned subscribing, but nothing proved a paywall. It may open normally.")
+                        .font(.footnote)
+                        .foregroundStyle(.primary)
+                        // The mark's one-line limit must not reach its explanation.
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(16)
+                        .frame(width: 280)
+                        .presentationCompactAdaptation(.popover)
+                }
         default:
             EmptyView()
         }

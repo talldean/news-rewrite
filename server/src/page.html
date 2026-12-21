@@ -63,6 +63,17 @@
   .meta { display: flex; gap: 8px; }
   .meta .badge { margin-left: auto; }
   .lock { color: var(--lock); }
+  .badge.why { cursor: help; text-decoration: underline dotted; }
+  .explain { font-size: 12px; color: var(--dim); margin-top: 4px; }
+  #subscriptionsButton {
+    font: inherit; font-size: 13px; color: var(--tint); background: none; border: 0; padding: 0; cursor: pointer;
+  }
+  #subscriptions {
+    margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px;
+  }
+  #subscriptions[hidden] { display: none; }
+  #subscriptions label { display: block; margin: 4px 0; }
+  #subscriptions p { margin: 8px 0 0; font-size: 12px; color: var(--dim); }
   .thumb {
     width: 84px; height: 84px; flex: none; border-radius: 10px; object-fit: cover; background: var(--tile);
   }
@@ -106,7 +117,9 @@
       <h1><img src="/icon.png" alt="">News Rewrite</h1>
       <label><input type="checkbox" id="thumbnails"> Thumbnails</label>
       <label><input type="checkbox" id="hidePaywalled"> Hide paywalled</label>
+      <button id="subscriptionsButton" aria-expanded="false" aria-controls="subscriptions">My subscriptions</button>
     </div>
+    <div id="subscriptions" hidden></div>
     <nav id="sections" role="tablist"></nav>
   </header>
   <div id="status" class="status" hidden></div>
@@ -130,7 +143,7 @@ const SECTIONS = [
   ['ENTERTAINMENT', 'Entertainment'],
 ];
 // Publishers never flagged as paywalled. Mirrors the app's FreePublishers.swift.
-const FREE_PUBLISHERS = ['abcnews.go.com', 'abcnews.com', 'aljazeera.com'];
+const FREE_PUBLISHERS = ['abcnews.go.com', 'abcnews.com', 'aljazeera.com', 'npr.org'];
 // Older than this, the page asks the server to refresh the section. The server applies the same limit.
 const REFRESH_AFTER_MS = 30 * 60 * 1000;
 // The server's longest planned gap is six hours; past this it has missed a turn.
@@ -192,6 +205,77 @@ function isFree(host) {
   host = (host || '').toLowerCase();
   return FREE_PUBLISHERS.some((domain) => host === domain || host.endsWith('.' + domain));
 }
+
+// The publishers this reader pays for, kept in this browser only. Their
+// stories are shown even when paywalled ones are hidden. The server never
+// learns of them and still reads every article as an anonymous reader.
+const SUBSCRIPTIONS_KEY = 'subscriptions';
+const subscriptions = new Set();
+try {
+  for (const host of JSON.parse(localStorage.getItem(SUBSCRIPTIONS_KEY) || '[]')) {
+    if (typeof host === 'string') subscriptions.add(host);
+  }
+} catch {
+  // A damaged list starts again empty.
+}
+
+function siteOf(host) {
+  return (host || '').toLowerCase().replace(/^www\./, '');
+}
+
+function isSubscribed(story) {
+  const host = siteOf(story.host);
+  return Boolean(host) && [...subscriptions].some((site) => host === site || host.endsWith('.' + site));
+}
+
+/** True when the story should be hidden as paywalled. */
+function isLocked(story) {
+  return paywall(story) === 'paywalled' && !isSubscribed(story);
+}
+
+const UNSURE_WHY = 'The article was short, or the page mentioned subscribing, but nothing proved a paywall. '
+  + 'It may open normally.';
+
+function renderSubscriptions() {
+  const panel = $('subscriptions');
+  panel.replaceChildren();
+  // Publishers in this section that look paywalled, and every one already ticked.
+  const names = new Map();
+  for (const story of state.stories) {
+    const host = siteOf(story.host);
+    const kind = paywall(story);
+    if (host && !names.has(host) && (kind === 'paywalled' || kind === 'unsure' || isSubscribed(story))) {
+      names.set(host, story.publisher);
+    }
+  }
+  for (const host of subscriptions) if (!names.has(host)) names.set(host, host);
+  const sorted = [...names].sort((a, b) => a[1].localeCompare(b[1]));
+  for (const [host, name] of sorted) {
+    const label = el('label');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = subscriptions.has(host);
+    box.addEventListener('change', () => {
+      if (box.checked) subscriptions.add(host);
+      else subscriptions.delete(host);
+      localStorage.setItem(SUBSCRIPTIONS_KEY, JSON.stringify([...subscriptions].sort()));
+      render();
+    });
+    label.append(box, ' ' + name);
+    panel.append(label);
+  }
+  if (!sorted.length) panel.append(el('div', null, 'No paywalled publishers in this section.'));
+  panel.append(el('p', null, 'Publishers appear here when one of their stories looks paywalled. Stories from the '
+    + 'ones you tick are shown even when Hide paywalled is on. Headlines are still rewritten from what any reader '
+    + 'can see. This list stays in this browser.'));
+}
+
+$('subscriptionsButton').addEventListener('click', () => {
+  const panel = $('subscriptions');
+  panel.hidden = !panel.hidden;
+  $('subscriptionsButton').setAttribute('aria-expanded', String(!panel.hidden));
+  if (!panel.hidden) renderSubscriptions();
+});
 
 function paywall(story) {
   const result = story.result;
@@ -294,13 +378,28 @@ function row(story) {
   meta.append(el('span', null, story.publisher));
   if (story.date) meta.append(el('span', null, ago(story.date)));
   const kind = paywall(story);
+  let explain = null;
   if (result && !result.wasRead) meta.append(el('span', 'badge', "Couldn't read"));
+  else if (kind && kind !== 'free' && isSubscribed(story)) meta.append(el('span', 'badge', '✓ Subscribed'));
   else if (kind === 'paywalled') {
     const badge = el('span', 'badge lock', '🔒');
     badge.title = 'Paywall';
     meta.append(badge);
-  } else if (kind === 'unsure') meta.append(el('span', 'badge', 'Paywall?'));
+  } else if (kind === 'unsure') {
+    const badge = el('span', 'badge why', 'May be paywalled');
+    badge.title = UNSURE_WHY;
+    explain = el('div', 'explain', UNSURE_WHY);
+    explain.hidden = true;
+    // Shows the reason in place, for touch screens, without opening the story.
+    badge.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      explain.hidden = !explain.hidden;
+    });
+    meta.append(badge);
+  }
   words.append(meta);
+  if (explain) words.append(explain);
   link.append(words);
 
   if ($('thumbnails').checked) {
@@ -326,9 +425,10 @@ function row(story) {
 function render() {
   const list = $('stories');
   list.replaceChildren();
+  if (!$('subscriptions').hidden) renderSubscriptions();
   const hide = $('hidePaywalled').checked;
-  const locked = hide ? state.stories.filter((story) => paywall(story) === 'paywalled') : [];
-  const shown = hide ? state.stories.filter((story) => paywall(story) !== 'paywalled') : state.stories;
+  const locked = hide ? state.stories.filter(isLocked) : [];
+  const shown = hide ? state.stories.filter((story) => !isLocked(story)) : state.stories;
   for (const story of shown) list.append(row(story));
   if (locked.length) {
     const noun = locked.length === 1 ? 'paywalled story' : 'paywalled stories';

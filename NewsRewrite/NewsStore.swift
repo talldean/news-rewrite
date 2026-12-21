@@ -86,6 +86,51 @@ final class NewsStore {
         return result
     }
 
+    /// True when the reader subscribes to the publisher whose article is shown.
+    func isSubscribed(_ story: Story) -> Bool {
+        Subscriptions.shared.includes(host: shownHost(of: story))
+    }
+
+    /// True when the story should be hidden as paywalled: the page was
+    /// paywalled and the reader has no subscription to its publisher.
+    func isLocked(_ story: Story) -> Bool {
+        result(for: story)?.paywall == .paywalled && !isSubscribed(story)
+    }
+
+    /// The site of the article shown for a story, which is another
+    /// publisher's when the listed one was swapped.
+    private func shownHost(of story: Story) -> String {
+        guard let result = results[story.id], result.shownPublisher != nil else { return story.publisherHost }
+        return result.articleURL?.host() ?? ""
+    }
+
+    /// A publisher the reader could mark as subscribed.
+    struct Publisher: Identifiable, Hashable {
+        let name: String
+        let host: String
+        var id: String { host }
+    }
+
+    /// The publishers of loaded stories that look paywalled, and every
+    /// publisher already marked as subscribed, by name.
+    var paywallCandidates: [Publisher] {
+        var names: [String: String] = [:]
+        for story in stories.values.joined() {
+            let host = Subscriptions.normalized(shownHost(of: story))
+            guard !host.isEmpty, names[host] == nil else { continue }
+            let verdict = result(for: story)?.paywall
+            if verdict == .paywalled || verdict == .unsure || Subscriptions.shared.includes(host: host) {
+                names[host] = results[story.id]?.shownPublisher ?? story.publisher
+            }
+        }
+        // A subscribed publisher with no story loaded right now still shows.
+        for host in Subscriptions.shared.hosts where names[host] == nil {
+            names[host] = host
+        }
+        return names.map { Publisher(name: $1, host: $0) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     /// True while the story's article is being read or its headline rewritten.
     func isBusy(_ story: Story) -> Bool {
         reading.contains(story.id) || rewritingID == story.id || awaitingRewrite.contains { $0.storyID == story.id }
@@ -266,7 +311,8 @@ final class NewsStore {
         let listed = await page(at: story.link, with: loader)
         if let listed {
             let paywall = PaywallDetector.classify(listed)
-            if paywall != .paywalled {
+            // A paywalled page is kept when the reader subscribes to its publisher.
+            if paywall != .paywalled || Subscriptions.shared.includes(host: story.publisherHost) {
                 return outcome(for: story, page: listed, paywall: paywall, title: story.originalTitle)
             }
         }

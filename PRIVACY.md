@@ -14,7 +14,7 @@ News Rewrite is a news reader that rewrites headlines to state what each story r
 
 ## What stays on your device
 
-- Your settings (thumbnails on or off, hide paywalled stories), and a list of the headlines already counted, so each counts once.
+- Your settings (thumbnails on or off, hide paywalled stories, the publishers you mark as subscriptions), and a list of the headlines already counted, so each counts once. Your subscriptions are never sent to the server; you sign in to a publisher on its own page.
 - A cache of headlines the app has already worked out, so they load faster next time.
 - Headline rewriting by Apple's on-device model, when it is used. The article text is not sent anywhere for this.
 
