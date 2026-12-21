@@ -107,7 +107,10 @@ final class NewsStore {
     func load(_ section: NewsSection, force: Bool = false) async {
         currentSection = section
         if force || stories[section.id] == nil {
-            await fetch(section)
+            // In a task of its own: SwiftUI cancels the calling view's task when
+            // the screen is rebuilt, and a cancelled request would leave the
+            // section marked as failed with nothing to retry it.
+            await Task { await fetch(section) }.value
         }
         schedule()
         // Only sections the reader opens ask the source for newer stories.
