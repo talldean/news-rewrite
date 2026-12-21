@@ -118,7 +118,7 @@ async function run(env, ids) {
     doc.checked = now;
     await env.NEWS.put(key(id), JSON.stringify(doc));
   }
-  await saveTally(env, tally);
+  await saveTally(env, tally, { run: true });
   console.log(`${ids.join('+')}: ${JSON.stringify(stats)}`);
   return stats;
 }

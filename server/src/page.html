@@ -370,6 +370,7 @@ function renderStats(stats) {
   if (stats) {
     ranges.append(el('span', null, stats.since
       ? `The log starts ${stats.since}. ${stats.days} ${stats.days === 1 ? 'day' : 'days'} shown.`
+        + (stats.lastRun ? ` The server last added to it ${ago(stats.lastRun)}.` : '')
       : 'The log is empty so far.'));
   }
   list.append(ranges);

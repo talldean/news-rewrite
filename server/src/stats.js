@@ -9,12 +9,16 @@
 //   kept       the model judged its headline already clear
 //   viewed     a reader opened it from the web page
 //
+// Beside the publishers, `@run` holds the time of the day's latest server run.
+//
 // A story listed in two sections counts in each. Two writers updating the
 // same day at the same moment can lose a count; for a rough picture of one
 // reader's news that is acceptable, and it keeps this to one write per run.
 
 /** Days of log kept. */
 const KEEP_DAYS = 400;
+/** The log's key for the time of the latest run; no publisher is named this. */
+const RUN = '@run';
 const FIELDS = ['loaded', 'rewritten', 'kept', 'viewed'];
 
 const dayKey = (date) => `stats:${date.toISOString().slice(0, 10)}`;
@@ -32,21 +36,26 @@ export function makeTally() {
   };
 }
 
-/** Adds a tally to today's log. */
-export async function saveTally(env, tally, now = new Date()) {
-  if (Object.keys(tally.counts).length === 0) return;
+/**
+ * Adds a tally to today's log. A server run passes `run`, which stamps the
+ * log with the time even when the run found nothing new.
+ */
+export async function saveTally(env, tally, { run = false, now = new Date() } = {}) {
+  if (!run && Object.keys(tally.counts).length === 0) return;
   const key = dayKey(now);
   const day = (await env.NEWS.get(key, 'json')) ?? {};
   for (const [publisher, row] of Object.entries(tally.counts)) {
     const total = (day[publisher] ??= {});
     for (const [field, count] of Object.entries(row)) total[field] = (total[field] ?? 0) + count;
   }
+  if (run) day[RUN] = now.toISOString();
   await env.NEWS.put(key, JSON.stringify(day), { expirationTtl: KEEP_DAYS * 86400 });
 }
 
 /**
  * Totals per publisher over the last `days` days, or the whole log when
- * `days` is null. `since` is the first day that has any log at all.
+ * `days` is null. `since` is the first day that has any log at all, and
+ * `lastRun` the time of the latest server run in the days covered.
  */
 export async function summarize(env, days, now = new Date()) {
   const names = [];
@@ -61,8 +70,11 @@ export async function summarize(env, days, now = new Date()) {
   const wanted = names.filter((name) => name >= first);
   const logs = await Promise.all(wanted.map((name) => env.NEWS.get(name, 'json')));
   const totals = {};
+  let lastRun = null;
   for (const day of logs) {
+    if (day?.[RUN] > (lastRun ?? '')) lastRun = day[RUN];
     for (const [publisher, row] of Object.entries(day ?? {})) {
+      if (publisher === RUN) continue;
       const total = (totals[publisher] ??= { publisher, loaded: 0, rewritten: 0, kept: 0, viewed: 0 });
       for (const field of FIELDS) total[field] += row[field] ?? 0;
     }
@@ -70,6 +82,7 @@ export async function summarize(env, days, now = new Date()) {
   return {
     since: names.length ? names[0].slice('stats:'.length) : null,
     days: wanted.length,
+    lastRun,
     publishers: Object.values(totals),
   };
 }
