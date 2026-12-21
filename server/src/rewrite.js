@@ -38,14 +38,48 @@ const Judgement = z.object({
     .describe('The rewritten headline. Null when the published headline is clear.'),
 });
 
-export function makeRewriter(apiKey) {
-  const client = new Anthropic({ apiKey });
+/**
+ * Makes the rewriter from whichever credentials the Worker has, or returns
+ * null when it has none.
+ *
+ * `binding` is Cloudflare's federated credential for the Claude API: the
+ * Worker proves who it is and never holds a key. `apiKey` is a static key.
+ * With both, the binding is used and the key is the fallback, which is how
+ * a move from one to the other is made without a gap.
+ */
+export function makeRewriter({ binding, apiKey }) {
+  const clients = [];
+  if (binding) {
+    clients.push({
+      name: 'binding',
+      // The SDK wants a key; the binding strips it and signs the request itself.
+      client: new Anthropic({ apiKey: 'binding', maxRetries: 0, fetch: (url, init) => binding.fetch(url, init) }),
+    });
+  }
+  if (apiKey) clients.push({ name: 'key', client: new Anthropic({ apiKey }) });
+  if (clients.length === 0) return null;
+
+  async function parse(request) {
+    for (const [index, { name, client }] of clients.entries()) {
+      try {
+        const response = await client.messages.parse(request);
+        return { response, via: name };
+      } catch (error) {
+        // Only a credential that could not connect or was refused hands over
+        // to the next one; any other failure is the request's own.
+        const credential = error instanceof Anthropic.APIConnectionError || [401, 403].includes(error?.status);
+        if (!credential || index === clients.length - 1) throw error;
+        console.log(`claude via ${name} failed: ${error?.cause?.message ?? error?.message}`);
+      }
+    }
+  }
+
   /**
    * Returns `{ headline, usage }`. The headline is the published one when it
    * already does its job, and null when the model gave no usable answer.
    */
   return async function rewrite(title, text) {
-    const response = await client.messages.parse({
+    const { response, via } = await parse({
       model: MODEL,
       // Covers the model's reasoning as well as the short answer.
       max_tokens: 2000,
@@ -58,7 +92,7 @@ export function makeRewriter(apiKey) {
         },
       ],
     });
-    const usage = { input: response.usage.input_tokens, output: response.usage.output_tokens };
+    const usage = { input: response.usage.input_tokens, output: response.usage.output_tokens, via };
     const judged = response.stop_reason === 'end_turn' ? response.parsed_output : null;
     if (!judged) return { headline: null, usage };
     if (judged.clear) return { headline: title, usage };

@@ -68,6 +68,12 @@ containing `ANTHROPIC_API_KEY=...`.
 1. Sign in: `npx wrangler login`
 2. Create the store: `npx wrangler kv namespace create NEWS`, and put the id it prints in `wrangler.toml`.
 3. Add the Claude key as a secret: `npx wrangler secret put ANTHROPIC_API_KEY`
+   Or use no key at all: Cloudflare's
+   [federated credentials](https://developers.cloudflare.com/workers/configuration/federated-credentials/anthropic/)
+   let the deployed Worker call Claude as itself. Add a
+   `[[federated_credentials]]` block with `binding = "CLAUDE"` to the
+   config; `deploy.sh` takes it from `federated-credentials.toml` in the
+   notes repo. With both, the binding is used and the key is the fallback.
 4. `npm run deploy`
 
 The Worker logs one line per run with the number of articles read, refused

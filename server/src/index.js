@@ -115,6 +115,7 @@ async function process(story, rewrite, stats, tally) {
     if (headline) tally.add(story.publisher, headline === story.title ? 'kept' : 'rewritten');
     stats.rewritten++;
     stats.input += usage.input;
+    stats.via[usage.via] = (stats.via[usage.via] ?? 0) + 1;
     stats.output += usage.output;
     story.done = true;
   } catch (error) {
@@ -125,8 +126,9 @@ async function process(story, rewrite, stats, tally) {
 }
 
 async function run(env, ids) {
-  const rewrite = env.ANTHROPIC_API_KEY ? makeRewriter(env.ANTHROPIC_API_KEY) : null;
-  const stats = { read: 0, refused: 0, rewritten: 0, input: 0, output: 0 };
+  const rewrite = makeRewriter({ binding: env.CLAUDE, apiKey: env.ANTHROPIC_API_KEY });
+  // `via` counts rewrites by the credential that made them.
+  const stats = { read: 0, refused: 0, rewritten: 0, input: 0, output: 0, via: {} };
   const tally = makeTally();
   let budget = ARTICLES_PER_RUN;
   for (const id of ids) {
