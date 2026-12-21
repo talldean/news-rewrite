@@ -190,9 +190,12 @@ export default {
     }
     // The app fetches its data from the workers.dev address. The web page,
     // and any other address the Worker is given, asks for the password.
-    // The app has no password: on workers.dev it may read sections and statistics.
+    // The app has no password: on workers.dev it may read sections and
+    // statistics, and report an opened story.
     const forApp = url.hostname.endsWith('.workers.dev')
-      && (url.pathname.startsWith('/v1/sections/') || (url.pathname === '/v1/stats' && request.method === 'GET'));
+      && (url.pathname.startsWith('/v1/sections/')
+        || (url.pathname === '/v1/stats' && request.method === 'GET')
+        || (url.pathname === '/v1/views' && request.method === 'POST'));
     if (!forApp) {
       const refusal = await refuse(request, env);
       if (refusal) return refusal;
@@ -217,7 +220,13 @@ export default {
     }
     if (url.pathname === '/v1/views' && request.method === 'POST') {
       // The publisher comes from the server's own list, not from the request.
-      const view = await request.json().catch(() => null);
+      // Open to the app without a password, so the body is kept small and
+      // only a story the server lists is counted.
+      const text = await request.text();
+      let view = null;
+      try {
+        if (text.length <= 200) view = JSON.parse(text);
+      } catch {}
       const doc = SECTIONS[view?.section] ? await env.NEWS.get(key(view.section), 'json') : null;
       const story = doc?.stories.find((item) => item.id === view.id);
       if (!story) return new Response('Unknown story', { status: 404 });

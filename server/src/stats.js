@@ -7,7 +7,7 @@
 //   loaded     a story from the publisher first appeared in a section
 //   rewritten  the model replaced its headline
 //   kept       the model judged its headline already clear
-//   viewed     a reader opened it from the web page
+//   viewed     a reader opened it, from the web page or the app
 //
 // Beside the publishers, `@run` holds the time of the day's latest server run.
 //

@@ -384,7 +384,7 @@ function renderStats(stats) {
   };
   list.append(...table('Stories loaded', 'How many stories from each publisher the server put into the lists.',
     ['Publisher', 'Stories', ''], counted('loaded')));
-  list.append(...table('Stories opened', 'How many stories from each publisher were opened from this page.',
+  list.append(...table('Stories opened', 'How many stories from each publisher were opened, here or in the app.',
     ['Publisher', 'Opened', ''], counted('viewed')));
   const judged = stats.publishers
     .map((row) => ({ ...row, judged: row.rewritten + row.kept }))

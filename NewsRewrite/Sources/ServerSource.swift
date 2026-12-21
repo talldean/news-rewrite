@@ -40,6 +40,22 @@ struct ServerSource: NewsSource {
         }
     }
 
+    /// Tells the server's log that a story was opened, so its statistics
+    /// count the publisher. Sends the section and the server's story ID and
+    /// nothing else; a story the server did not supply is not reported.
+    static func reportOpened(_ story: Story, in section: NewsSection) {
+        guard let server = configuredURL, story.id.hasPrefix(storyPrefix) else { return }
+        var request = URLRequest(url: server.appending(path: "v1/views"), timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.httpBody = try? JSONEncoder().encode(
+            ["section": section.id, "id": String(story.id.dropFirst(storyPrefix.count))])
+        // A lost count does not matter, so the answer is ignored.
+        Task { _ = try? await URLSession.shared.data(for: request) }
+    }
+
+    /// Marks a story's ID as the server's.
+    private static let storyPrefix = "server-"
+
     func refreshed(_ section: NewsSection) async -> Listing? {
         try? await fetch(section, refreshing: true)
     }

@@ -21,6 +21,7 @@ struct StoryListView: View {
         Button {
             // Prefer the publisher's own address once it is known.
             openURL = OpenURL(url: store.result(for: story)?.articleURL ?? story.link)
+            ServerSource.reportOpened(story, in: section)
         } label: {
             StoryRow(story: story, result: store.result(for: story),
                      isBeingRead: store.isBusy(story), showsThumbnail: showThumbnails)

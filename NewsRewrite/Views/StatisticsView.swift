@@ -37,7 +37,7 @@ struct StatisticsView: View {
                         about: "How many stories from each publisher the server put into the lists.",
                         rows: statistics.publishers, by: \.loaded)
                 counted("Stories opened",
-                        about: "How many stories from each publisher were opened from the web page.",
+                        about: "How many stories from each publisher were opened, here or on the web page.",
                         rows: statistics.publishers, by: \.viewed)
                 rewritten(statistics.publishers)
             } else if failed {

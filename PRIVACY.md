@@ -2,14 +2,14 @@
 
 <!-- The app shows the same text from NewsRewrite/Views/PrivacyPolicyView.swift. Change both together. -->
 
-Last updated: December 16, 2026
+Last updated: December 20, 2026
 
 News Rewrite is a news reader that rewrites headlines to state what each story reports. This page explains what information the app handles.
 
 ## The short version
 
-- The app has no accounts, no advertising, no analytics and no tracking.
-- The developer does not collect, store or sell information about you or about what you read.
+- The app has no accounts, no advertising and no tracking of you or your device.
+- The developer does not collect, store or sell information about you. The only record of reading is a daily count, per publisher, of how many stories were opened; it is not linked to you or your device.
 - Like any app that uses the internet, it contacts other companies' servers to fetch news, and those servers see your device's internet address (IP address).
 
 ## What stays on your device
@@ -22,7 +22,7 @@ None of this is sent to the developer. Deleting the app removes it.
 
 ## What the app contacts over the internet
 
-- **The News Rewrite server.** The app downloads lists of stories and their rewritten headlines from a server run by the developer on Cloudflare. The request says only which news section is wanted. It carries no account, no device identifier and nothing about what you have read. The server does not record requests. Cloudflare, as the hosting company, processes your IP address to deliver the response, under its own privacy policy.
+- **The News Rewrite server.** The app downloads lists of stories and their rewritten headlines from a server run by the developer on Cloudflare. The request says only which news section is wanted. When you open a story, the app also tells the server which story it was, and the server adds one to that day's count for the story's publisher. It keeps the count only: not the story, the time, or anything that identifies you or your device. No request carries an account or a device identifier. Cloudflare, as the hosting company, processes your IP address to deliver the response, under its own privacy policy.
 - **News publishers.** When the server has not already read a story, the app loads the publisher's page itself to read it. When thumbnails are switched on, pictures come from the publisher's servers. When you tap a story, the publisher's page opens in an in-app browser. In each case the publisher sees a visit from your IP address, as it would if you opened the page in a browser, and its own privacy policy applies. The app's background reading keeps no cookies.
 - **Google News.** If the News Rewrite server cannot be reached, the app reads Google News' public feeds instead and follows their links to publishers. Google then sees a request from your IP address, under Google's privacy policy.
 
