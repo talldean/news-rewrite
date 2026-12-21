@@ -36,6 +36,9 @@ struct StatisticsView: View {
                 counted("Stories loaded",
                         about: "How many stories from each publisher the server put into the lists.",
                         rows: statistics.publishers, by: \.loaded)
+                counted("Headlines seen",
+                        about: "How many headlines from each publisher came on screen, here or on the web page. Each counts once per device.",
+                        rows: statistics.publishers, by: \.seen)
                 counted("Stories opened",
                         about: "How many stories from each publisher were opened, here or on the web page.",
                         rows: statistics.publishers, by: \.viewed)
@@ -153,6 +156,7 @@ struct Statistics: Decodable {
         let loaded: Int
         let rewritten: Int
         let kept: Int
+        let seen: Int
         let viewed: Int
 
         var id: String { publisher }

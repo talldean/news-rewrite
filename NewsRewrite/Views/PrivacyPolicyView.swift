@@ -18,17 +18,17 @@ struct PrivacyPolicyView: View {
     private static let parts: [Part] = [
         Part(title: "The short version", paragraphs: [
             "The app has no accounts, no advertising and no tracking of you or your device.",
-            "The developer does not collect, store or sell information about you. The only record of reading is a daily count, per publisher, of how many stories were opened; it is not linked to you or your device.",
+            "The developer does not collect, store or sell information about you. The only record of reading is a daily count, per publisher, of how many headlines came on screen and how many stories were opened; it is not linked to you or your device.",
             "Like any app that uses the internet, it contacts other companies' servers to fetch news, and those servers see your device's internet address (IP address).",
         ]),
         Part(title: "What stays on your device", paragraphs: [
-            "Your settings (thumbnails on or off, hide paywalled stories).",
+            "Your settings (thumbnails on or off, hide paywalled stories), and a list of the headlines already counted, so each counts once.",
             "A cache of headlines the app has already worked out, so they load faster next time.",
             "Headline rewriting by Apple's on-device model, when it is used. The article text is not sent anywhere for this.",
             "None of this is sent to the developer. Deleting the app removes it.",
         ]),
         Part(title: "What the app contacts over the internet", paragraphs: [
-            "**The News Rewrite server.** The app downloads lists of stories and their rewritten headlines from a server run by the developer on Cloudflare. The request says only which news section is wanted. When you open a story, the app also tells the server which story it was, and the server adds one to that day's count for the story's publisher. It keeps the count only: not the story, the time, or anything that identifies you or your device. No request carries an account or a device identifier. Cloudflare, as the hosting company, processes your IP address to deliver the response, under its own privacy policy.",
+            "**The News Rewrite server.** The app downloads lists of stories and their rewritten headlines from a server run by the developer on Cloudflare. The request says only which news section is wanted. When a headline comes on screen, and when you open a story, the app also tells the server which story it was, and the server adds one to that day's count for the story's publisher. It keeps the counts only: not the story, the time, or anything that identifies you or your device. No request carries an account or a device identifier. Cloudflare, as the hosting company, processes your IP address to deliver the response, under its own privacy policy.",
             "**News publishers.** When the server has not already read a story, the app loads the publisher's page itself to read it. When thumbnails are switched on, pictures come from the publisher's servers. When you tap a story, the publisher's page opens in an in-app browser. In each case the publisher sees a visit from your IP address, as it would if you opened the page in a browser, and its own privacy policy applies. The app's background reading keeps no cookies.",
             "**Google News.** If the News Rewrite server cannot be reached, the app reads Google News' public feeds instead and follows their links to publishers. Google then sees a request from your IP address, under Google's privacy policy.",
         ]),

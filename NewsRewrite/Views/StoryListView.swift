@@ -28,7 +28,10 @@ struct StoryListView: View {
         }
         .buttonStyle(.plain)
         // Tell the store which stories are on screen, so it reads those first.
-        .onAppear { store.setVisible(story, true) }
+        .onAppear {
+            store.setVisible(story, true)
+            SeenReporter.shared.note(story, in: section)
+        }
         .onDisappear { store.setVisible(story, false) }
     }
 

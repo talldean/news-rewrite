@@ -53,6 +53,24 @@ struct ServerSource: NewsSource {
         Task { _ = try? await URLSession.shared.data(for: request) }
     }
 
+    /// Tells the server's log which headlines came on screen, in one request.
+    static func reportSeen(_ ids: [String], in sectionID: String) {
+        guard let server = configuredURL, !ids.isEmpty else { return }
+        struct Report: Encodable {
+            let section: String
+            let ids: [String]
+        }
+        var request = URLRequest(url: server.appending(path: "v1/seen"), timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.httpBody = try? JSONEncoder().encode(Report(section: sectionID, ids: ids))
+        Task { _ = try? await URLSession.shared.data(for: request) }
+    }
+
+    /// The server's own ID for a story, or `nil` for one it did not supply.
+    static func serverID(of story: Story) -> String? {
+        story.id.hasPrefix(storyPrefix) ? String(story.id.dropFirst(storyPrefix.count)) : nil
+    }
+
     /// Marks a story's ID as the server's.
     private static let storyPrefix = "server-"
 

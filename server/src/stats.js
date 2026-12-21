@@ -2,11 +2,12 @@
 // web page's Statistics tab shows.
 //
 // Each UTC day has one KV value, `stats:YYYY-MM-DD`:
-//   { "BBC": { loaded: 12, rewritten: 9, kept: 2, viewed: 3 }, ... }
+//   { "BBC": { loaded: 12, rewritten: 9, kept: 2, seen: 8, viewed: 3 }, ... }
 //
 //   loaded     a story from the publisher first appeared in a section
 //   rewritten  the model replaced its headline
 //   kept       the model judged its headline already clear
+//   seen       its headline came on screen, on the web page or in the app
 //   viewed     a reader opened it, from the web page or the app
 //
 // Beside the publishers, `@run` holds the time of the day's latest server run.
@@ -19,7 +20,7 @@
 const KEEP_DAYS = 400;
 /** The log's key for the time of the latest run; no publisher is named this. */
 const RUN = '@run';
-const FIELDS = ['loaded', 'rewritten', 'kept', 'viewed'];
+const FIELDS = ['loaded', 'rewritten', 'kept', 'seen', 'viewed'];
 
 const dayKey = (date) => `stats:${date.toISOString().slice(0, 10)}`;
 
@@ -75,7 +76,7 @@ export async function summarize(env, days, now = new Date()) {
     if (day?.[RUN] > (lastRun ?? '')) lastRun = day[RUN];
     for (const [publisher, row] of Object.entries(day ?? {})) {
       if (publisher === RUN) continue;
-      const total = (totals[publisher] ??= { publisher, loaded: 0, rewritten: 0, kept: 0, viewed: 0 });
+      const total = (totals[publisher] ??= { publisher, loaded: 0, rewritten: 0, kept: 0, seen: 0, viewed: 0 });
       for (const field of FIELDS) total[field] += row[field] ?? 0;
     }
   }

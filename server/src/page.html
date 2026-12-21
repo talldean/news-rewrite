@@ -198,6 +198,52 @@ function ago(date) {
   return format.format(-Math.round(minutes / 1440), 'day');
 }
 
+// Headlines that came on screen are reported to the server's log, each once
+// per browser, in batches so a long scroll is a few requests and not hundreds.
+const SEEN_KEY = 'seenHeadlines';
+const SEEN_LIMIT = 3000;
+const seen = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]'));
+/** Story IDs waiting to be sent, by section. */
+const unsent = new Map();
+let sendTimer = null;
+
+function sendSeen() {
+  sendTimer = null;
+  for (const [section, ids] of unsent) {
+    for (let i = 0; i < ids.length; i += 100) {
+      fetch(`${location.origin}/v1/seen`, {
+        method: 'POST',
+        keepalive: true,
+        body: JSON.stringify({ section, ids: ids.slice(i, i + 100) }),
+      }).catch(() => {});
+    }
+  }
+  unsent.clear();
+  // Oldest first, so the limit drops the ones least likely to come back.
+  localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-SEEN_LIMIT)));
+}
+
+const onScreen = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    onScreen.unobserve(entry.target);
+    const id = entry.target.dataset.id;
+    if (document.hidden || seen.has(id)) continue;
+    seen.add(id);
+    if (!unsent.has(state.section)) unsent.set(state.section, []);
+    unsent.get(state.section).push(id);
+    sendTimer ??= setTimeout(sendSeen, 4000);
+  }
+}, { threshold: 0.6 });
+
+// Send what is waiting when the tab is hidden or closed.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && unsent.size) {
+    clearTimeout(sendTimer);
+    sendSeen();
+  }
+});
+
 function row(story) {
   const result = story.result;
   const link = el('a', 'story');
@@ -216,6 +262,8 @@ function row(story) {
   };
   link.addEventListener('click', opened);
   link.addEventListener('auxclick', opened);
+  link.dataset.id = story.id;
+  if (!seen.has(story.id)) onScreen.observe(link);
 
   const words = el('div', 'words');
   const rewritten = result && result.headline && result.headline !== story.title ? result.headline : null;
@@ -384,6 +432,8 @@ function renderStats(stats) {
   };
   list.append(...table('Stories loaded', 'How many stories from each publisher the server put into the lists.',
     ['Publisher', 'Stories', ''], counted('loaded')));
+  list.append(...table('Headlines seen', 'How many headlines from each publisher came on screen, here or in the app. Each counts once per device.',
+    ['Publisher', 'Seen', ''], counted('seen')));
   list.append(...table('Stories opened', 'How many stories from each publisher were opened, here or in the app.',
     ['Publisher', 'Opened', ''], counted('viewed')));
   const judged = stats.publishers

@@ -7,6 +7,7 @@
 //                                    feedback link when FEEDBACK_EMAIL is set
 //   GET  /v1/stats?days=7|30         per-publisher totals from the daily log
 //   POST /v1/views                   records that a story was opened
+//   POST /v1/seen                    records headlines that came on screen
 //   GET  /icon.png                   the app icon, for that page
 //   POST /v1/sections/<ID>/refresh   the same, after refreshing the section
 //                                    now if it has not been checked lately
@@ -37,6 +38,9 @@ const REFRESH_AFTER_MS = 30 * 60 * 1000;
 const RUN_ORDER = ['TOP', ...Object.keys(SECTIONS).filter((id) => id !== 'TOP'), 'TOP'];
 /** Minutes between the runs of a burst; matches the cron line in wrangler.toml. */
 const RUN_SPACING_MINUTES = 2;
+
+/** The longest report of opened or seen stories the server reads, in characters. */
+const MAX_REPORT_LENGTH = 4000;
 
 const key = (id) => `section:${id}`;
 
@@ -195,7 +199,7 @@ export default {
     const forApp = url.hostname.endsWith('.workers.dev')
       && (url.pathname.startsWith('/v1/sections/')
         || (url.pathname === '/v1/stats' && request.method === 'GET')
-        || (url.pathname === '/v1/views' && request.method === 'POST'));
+        || (['/v1/views', '/v1/seen'].includes(url.pathname) && request.method === 'POST'));
     if (!forApp) {
       const refusal = await refuse(request, env);
       if (refusal) return refusal;
@@ -218,20 +222,24 @@ export default {
       const days = { 7: 7, 30: 30 }[url.searchParams.get('days')] ?? null;
       return Response.json(await summarize(env, days), { headers: { 'Cache-Control': 'no-store' } });
     }
-    if (url.pathname === '/v1/views' && request.method === 'POST') {
+    if (['/v1/views', '/v1/seen'].includes(url.pathname) && request.method === 'POST') {
+      // `views` takes { section, id } for an opened story; `seen` takes
+      // { section, ids } for headlines that came on screen, sent in batches.
       // The publisher comes from the server's own list, not from the request.
       // Open to the app without a password, so the body is kept small and
-      // only a story the server lists is counted.
+      // only stories the server lists are counted.
+      const field = url.pathname === '/v1/seen' ? 'seen' : 'viewed';
       const text = await request.text();
-      let view = null;
+      let sent = null;
       try {
-        if (text.length <= 200) view = JSON.parse(text);
+        if (text.length <= MAX_REPORT_LENGTH) sent = JSON.parse(text);
       } catch {}
-      const doc = SECTIONS[view?.section] ? await env.NEWS.get(key(view.section), 'json') : null;
-      const story = doc?.stories.find((item) => item.id === view.id);
-      if (!story) return new Response('Unknown story', { status: 404 });
+      const wanted = new Set(field === 'seen' ? [sent?.ids].flat() : [sent?.id]);
+      const doc = SECTIONS[sent?.section] ? await env.NEWS.get(key(sent.section), 'json') : null;
+      const stories = (doc?.stories ?? []).filter((item) => wanted.has(item.id));
+      if (stories.length === 0) return new Response('Unknown story', { status: 404 });
       const tally = makeTally();
-      tally.add(story.publisher, 'viewed');
+      for (const story of stories) tally.add(story.publisher, field);
       await saveTally(env, tally);
       return new Response(null, { status: 204 });
     }
