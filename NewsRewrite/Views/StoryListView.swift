@@ -18,11 +18,74 @@ struct StoryListView: View {
         var id: URL { url }
     }
 
+    /// One row of the list: a story, and the other publishers reporting it.
+    private struct Entry: Identifiable {
+        let story: Story
+        var also: [Story] = []
+        var id: String { story.id }
+    }
+
+    /// One entry for each story. Stories the server marked as the same event
+    /// share an entry: it shows the first that is not locked, with the rest
+    /// as `also`. With `hide`, locked stories are left out of `also`, and a
+    /// story whose every report is locked goes to `locked`.
+    private func arrange(_ stories: [Story], hide: Bool) -> (shown: [Entry], locked: [Entry]) {
+        var sets: [String: [Story]] = [:]
+        var order: [String] = []
+        for story in stories {
+            let key = story.group ?? story.id
+            if sets[key] == nil { order.append(key) }
+            sets[key, default: []].append(story)
+        }
+        var shown: [Entry] = []
+        var locked: [Entry] = []
+        for key in order {
+            let members = sets[key] ?? []
+            let open = members.filter { !store.isLocked($0) }
+            guard let story = open.first ?? members.first else { continue }
+            if hide && open.isEmpty {
+                locked.append(Entry(story: story, also: Array(members.dropFirst())))
+            } else {
+                shown.append(Entry(story: story, also: (hide ? open : members).filter { $0.id != story.id }))
+            }
+        }
+        return (shown, locked)
+    }
+
+    private func open(_ story: Story) {
+        // Prefer the publisher's own address once it is known.
+        openURL = OpenURL(url: store.result(for: story)?.articleURL ?? story.link)
+        ServerSource.reportOpened(story, in: section)
+    }
+
+    @ViewBuilder
+    private func row(for entry: Entry) -> some View {
+        if entry.also.isEmpty {
+            row(for: entry.story)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                row(for: entry.story)
+                // The other publishers, as a menu: there can be many.
+                Menu {
+                    ForEach(entry.also) { other in
+                        Button(other.publisher) { open(other) }
+                    }
+                } label: {
+                    Text("Also: \(entry.also.map(\.publisher).formatted(.list(type: .and, width: .narrow)))")
+                        .font(.caption2)
+                        .lineLimit(1)
+                        .foregroundStyle(.tint)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityHint("Opens the same story from another publisher")
+            }
+        }
+    }
+
     private func row(for story: Story) -> some View {
         Button {
-            // Prefer the publisher's own address once it is known.
-            openURL = OpenURL(url: store.result(for: story)?.articleURL ?? story.link)
-            ServerSource.reportOpened(story, in: section)
+            open(story)
         } label: {
             StoryRow(story: story, result: store.result(for: story), isSubscribed: store.isSubscribed(story),
                      isBeingRead: store.isBusy(story), showsThumbnail: showThumbnails)
@@ -40,13 +103,11 @@ struct StoryListView: View {
 
     var body: some View {
         let all = store.stories[section.id] ?? []
-        let free = all.filter { !store.isLocked($0) }
-        let paywalledCount = hidePaywalled ? all.count - free.count : 0
-        let stories = hidePaywalled ? free : all
+        let (stories, locked) = arrange(all, hide: hidePaywalled)
+        let paywalledCount = locked.count
         // Shown below the rest once the reader taps the "hidden" line.
-        let paywalled = hidePaywalled && showingHidden
-            ? all.filter { store.isLocked($0) } : []
-        let hiddenCount = all.count - stories.count
+        let paywalled = showingHidden ? locked : []
+        let hiddenCount = locked.count
         let isLoading = store.loadingSections.contains(section.id)
         List {
             if store.refreshingSections.contains(section.id) {

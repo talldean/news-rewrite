@@ -33,6 +33,9 @@ struct Story: Identifiable, Hashable, Sendable {
     let date: Date?
     /// Other publishers' articles on the same story, when the source groups them.
     var alternates: [Coverage] = []
+    /// Set by the server on stories that report the same event: they share
+    /// this value, and the list shows them as one row.
+    var group: String? = nil
 }
 
 /// One publisher's article on a story.

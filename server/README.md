@@ -20,6 +20,10 @@ build step that reads the same addresses. It asks search engines not to index it
 stories are not hidden as paywalled. That list stays in the browser; the server
 never receives it and reads every article as an anonymous reader.
 
+Stories from different publishers that report the same event share a `group`
+value in the section JSON. The app and the page show them as one row, with the
+other publishers on an "Also:" line.
+
 Its last tab, Statistics, shows per-publisher totals from a daily log the
 Worker keeps in KV (`src/stats.js`): stories loaded, headlines rewritten or
 kept, and stories opened from the page. `GET /v1/stats` returns the totals

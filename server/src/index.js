@@ -1,7 +1,8 @@
 // News Rewrite server: reads publisher feeds and articles on a timer,
 // rewrites the headlines, and serves one small JSON file per section.
 //
-//   GET  /v1/sections/<ID>           the section's stories, with results where ready
+//   GET  /v1/sections/<ID>           the section's stories, with results where ready;
+//                                    stories reporting one event share a `group`
 //   GET  /                           the web version of the app (page.html),
 //                                    behind the WEB_PASSWORD secret; offers a
 //                                    feedback link when FEEDBACK_EMAIL is set
@@ -24,8 +25,8 @@ import icon from './icon.png';
 
 /**
  * Articles read per run. A run handles one section: up to 11 feeds, then an
- * article fetch and a Claude call for each of these, inside the Workers
- * limit of 50 outside requests.
+ * article fetch and a Claude call for each of these, and one more Claude
+ * call to group the stories, inside the Workers limit of 50 outside requests.
  */
 const ARTICLES_PER_RUN = 18;
 /** Articles read at the same time. */
@@ -88,7 +89,7 @@ async function refresh(id, env, tally) {
       return { id: await storyID(item.link), ...item, result: null, done: false, tries: 0 };
     }),
   );
-  return { doc: { section: id, stories }, before: JSON.stringify(saved?.stories ?? null) };
+  return { doc: { section: id, stories, grouped: saved?.grouped }, before: JSON.stringify(saved?.stories ?? null) };
 }
 
 async function process(story, rewrite, stats, tally) {
@@ -143,6 +144,8 @@ async function run(env, ids) {
     for (let i = 0; i < waiting.length; i += PARALLEL) {
       await Promise.all(waiting.slice(i, i + PARALLEL).map((story) => process(story, rewrite, stats, tally)));
     }
+    // After the rewrites, so that the grouping can use the new headlines.
+    if (rewrite) await group(doc, rewrite, stats);
     // `checked` is the server's heartbeat: the app warns when it is old.
     const now = new Date().toISOString();
     if (JSON.stringify(doc.stories) !== before) doc.updated = now;
@@ -152,6 +155,37 @@ async function run(env, ids) {
   await saveTally(env, tally, { run: true });
   console.log(`${ids.join('+')}: ${JSON.stringify(stats)}`);
   return stats;
+}
+
+/**
+ * Marks the stories that report the same event, so the app can show one row
+ * for them. Each such story gets `group`, the ID of the first story in its
+ * set. One Claude call for the whole section, made only when the list of
+ * stories has changed since the last one. A failed call leaves the marks as
+ * they were, to be tried again on the next run.
+ */
+async function group(doc, rewrite, stats) {
+  // The leading number changes when the grouping method does, so every section is done again.
+  const links = ['2', ...doc.stories.map((story) => story.link).sort()].join('\n');
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(links));
+  const mark = [...new Uint8Array(bytes).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (doc.grouped === mark || doc.stories.length < 2) return;
+  try {
+    const { groups, usage } = await rewrite.group(
+      // The rewritten headline, where there is one, says more about the story.
+      doc.stories.map((story) => ({ headline: story.result?.headline || story.title, publisher: story.publisher })),
+    );
+    for (const story of doc.stories) delete story.group;
+    for (const members of groups) {
+      for (const index of members) doc.stories[index].group = doc.stories[members[0]].id;
+    }
+    doc.grouped = mark;
+    stats.groups = (stats.groups ?? 0) + groups.length;
+    stats.input += usage.input;
+    stats.output += usage.output;
+  } catch (error) {
+    console.log(`grouping failed: ${error?.status ?? ''} ${error?.message ?? error}`);
+  }
 }
 
 /** The one section this run handles, from its place in the burst. */
@@ -282,8 +316,9 @@ export default {
     const doc = await env.NEWS.get(key(match[1]), 'json');
     if (!doc) return new Response('Not ready', { status: 503 });
     // The app only needs the stories and their results.
-    const stories = doc.stories.map(({ id, title, publisher, host, link, date, result }) => ({
-      id, title, publisher, host, link, date, result,
+    // `group` is the same on stories that report one event, and absent on the rest.
+    const stories = doc.stories.map(({ id, title, publisher, host, link, date, result, group }) => ({
+      id, title, publisher, host, link, date, result, group,
     }));
     return Response.json(
       { section: doc.section, updated: doc.updated, checked: doc.checked ?? doc.updated, stories },

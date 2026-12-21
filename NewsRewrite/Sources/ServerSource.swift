@@ -108,7 +108,8 @@ struct ServerSource: NewsSource {
                 publisher: item.publisher,
                 publisherHost: item.host,
                 link: item.link,
-                date: item.date
+                date: item.date,
+                group: item.group
             ))
             if let result = item.result {
                 listing.results["server-\(item.id)"] = StoryResult(
@@ -144,6 +145,8 @@ struct ServerSource: NewsSource {
         let link: URL
         let date: Date?
         let result: Result?
+        /// Shared by stories that report the same event; absent on the rest.
+        let group: String?
     }
 
     private struct Result: Decodable {

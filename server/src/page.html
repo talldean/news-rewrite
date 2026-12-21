@@ -65,6 +65,11 @@
   .lock { color: var(--lock); }
   .badge.why { cursor: help; text-decoration: underline dotted; }
   .explain { font-size: 12px; color: var(--dim); margin-top: 4px; }
+  /* Other publishers' reports of the story in the row above. */
+  .story.grouped { border-bottom: 0; padding-bottom: 6px; }
+  .also { font-size: 12px; color: var(--dim); padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .also a { color: inherit; text-decoration: underline; margin-left: 6px; }
+  .also a:hover { color: var(--text); }
   #subscriptionsButton {
     font: inherit; font-size: 13px; color: var(--tint); background: none; border: 0; padding: 0; cursor: pointer;
   }
@@ -344,9 +349,9 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-function row(story) {
-  const result = story.result;
-  const link = el('a', 'story');
+/** A link that opens the story in a new tab and tells the server's log. */
+function storyLink(story, className) {
+  const link = el('a', className);
   // Only web addresses are followed; a feed could carry anything.
   if (/^https?:\/\//i.test(story.link)) link.href = story.link;
   link.target = '_blank';
@@ -362,6 +367,42 @@ function row(story) {
   };
   link.addEventListener('click', opened);
   link.addEventListener('auxclick', opened);
+  return link;
+}
+
+/**
+ * One row for each story. Stories the server marked as the same event share
+ * a row: it shows the first that is not locked, with the rest as `also`.
+ * With `hide`, locked stories are left out of `also`, and a story whose
+ * every report is locked goes to `locked` instead of `shown`.
+ */
+function arrange(stories, hide) {
+  const sets = new Map();
+  const order = [];
+  for (const story of stories) {
+    const key = story.group || story.id;
+    if (!sets.has(key)) {
+      sets.set(key, []);
+      order.push(key);
+    }
+    sets.get(key).push(story);
+  }
+  const shown = [];
+  const locked = [];
+  for (const key of order) {
+    const members = sets.get(key);
+    const open = members.filter((story) => !isLocked(story));
+    const story = open[0] || members[0];
+    if (hide && !open.length) locked.push({ story, also: members.slice(1) });
+    else shown.push({ story, also: (hide ? open : members).filter((other) => other !== story) });
+  }
+  return { shown, locked };
+}
+
+/** The row for a story, with the other publishers reporting it underneath. */
+function row(story, also = []) {
+  const result = story.result;
+  const link = storyLink(story, 'story');
   link.dataset.id = story.id;
   if (isOld(story.id)) link.classList.add('old');
   if (!seen.has(story.id)) onScreen.observe(link);
@@ -419,7 +460,18 @@ function row(story) {
     if (result && /^https?:\/\//i.test(result.imageURL || '')) image.src = result.imageURL;
     link.append(result && image.src ? image : tile);
   }
-  return link;
+  if (!also.length) return link;
+  link.classList.add('grouped');
+  const others = el('div', 'also', 'Also:');
+  for (const other of also) {
+    const name = storyLink(other, null);
+    name.textContent = other.publisher;
+    name.title = other.result?.headline || other.title;
+    others.append(name);
+  }
+  const both = document.createDocumentFragment();
+  both.append(link, others);
+  return both;
 }
 
 function render() {
@@ -427,9 +479,8 @@ function render() {
   list.replaceChildren();
   if (!$('subscriptions').hidden) renderSubscriptions();
   const hide = $('hidePaywalled').checked;
-  const locked = hide ? state.stories.filter(isLocked) : [];
-  const shown = hide ? state.stories.filter((story) => !isLocked(story)) : state.stories;
-  for (const story of shown) list.append(row(story));
+  const { shown, locked } = arrange(state.stories, hide);
+  for (const { story, also } of shown) list.append(row(story, also));
   if (locked.length) {
     const noun = locked.length === 1 ? 'paywalled story' : 'paywalled stories';
     const button = el('button', 'reveal', state.showingHidden
@@ -441,7 +492,7 @@ function render() {
     });
     list.append(button);
     // Revealed stories go below the rest, so the reader can keep scrolling.
-    if (state.showingHidden) for (const story of locked) list.append(row(story));
+    if (state.showingHidden) for (const { story, also } of locked) list.append(row(story, also));
   }
 }
 
